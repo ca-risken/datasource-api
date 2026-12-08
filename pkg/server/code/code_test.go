@@ -1955,7 +1955,7 @@ func TestInvokeScan(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			var ctx context.Context
+			ctx := context.Background()
 			mockDB := mocks.NewCodeRepoInterface(t)
 			mockDB.On("TryStartCodeScan", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(true, nil).Maybe()
 			client := c.mockGithubClient
@@ -2359,7 +2359,7 @@ func TestInvokeScanDependency(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			var ctx context.Context
+			ctx := context.Background()
 			mockDB := mocks.NewCodeRepoInterface(t)
 			mockDB.On("TryStartCodeScan", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(true, nil).Maybe()
 			client := c.mockGithubClient
@@ -2773,7 +2773,7 @@ func TestInvokeScanAll(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			var ctx context.Context
+			ctx := context.Background()
 			mockDB := mocks.NewCodeRepoInterface(t)
 			mockDB.On("TryStartCodeScan", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(true, nil).Maybe()
 			mockProject := projectmock.NewProjectServiceClient(t)
@@ -2862,7 +2862,7 @@ func TestInvokeScanAll(t *testing.T) {
 			}
 
 			if c.mockIsActiveResponse != nil || c.mockIsActiveError != nil {
-				mockProject.On("IsActive", ctx, &project.IsActiveRequest{ProjectId: c.ProjectID}).Return(c.mockIsActiveResponse, c.mockIsActiveError).Once()
+				mockProject.On("IsActive", mock.Anything, &project.IsActiveRequest{ProjectId: c.ProjectID}).Return(c.mockIsActiveResponse, c.mockIsActiveError).Once()
 			}
 			_, err := svc.InvokeScanAll(ctx, &empty.Empty{})
 			if !c.wantErr && err != nil {

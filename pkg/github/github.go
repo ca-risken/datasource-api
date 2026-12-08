@@ -209,7 +209,7 @@ func (g *riskenGitHubClient) listRepositoryForInstallation(ctx context.Context, 
 	var allRepo []*github.Repository
 	opt := &github.ListOptions{PerPage: 100}
 	for pageCount := 0; ; pageCount++ {
-		if pageCount >= 10 {
+		if limited, _ := ctx.Value(repositoryBudgetKey{}).(bool); limited && pageCount >= 10 {
 			return nil, errors.New("github pagination budget exceeded")
 		}
 		repositories, resp, err := appSvc.ListRepos(ctx, opt)
@@ -229,8 +229,8 @@ func (g *riskenGitHubClient) listRepositoryForInstallation(ctx context.Context, 
 			repos = filterRepositoriesByOwner(repos, targetResource)
 		}
 		allRepo = append(allRepo, repos...)
-		if len(allRepo) > 100 {
-			return nil, errors.New("repository listing limit exceeded (maximum 100)")
+		if limited, _ := ctx.Value(repositoryBudgetKey{}).(bool); limited && len(allRepo) > 1000 {
+			return nil, errors.New("repository listing budget exceeded (maximum 1000)")
 		}
 		if resp.NextPage == 0 {
 			break
@@ -275,7 +275,10 @@ func (g *riskenGitHubClient) listRepositoryForUserWithOption(ctx context.Context
 		Type:        githubVisibilityAll,
 	}
 
-	for {
+	for pageCount := 0; ; pageCount++ {
+		if limited, _ := ctx.Value(repositoryBudgetKey{}).(bool); limited && pageCount >= 10 {
+			return nil, errors.New("github pagination budget exceeded")
+		}
 		var repos []*github.Repository
 		var resp *github.Response
 		var err error
@@ -297,8 +300,8 @@ func (g *riskenGitHubClient) listRepositoryForUserWithOption(ctx context.Context
 			// Filter repositories by user owner
 			if r.Owner != nil && r.Owner.Login != nil && *r.Owner.Login == login {
 				allRepo = append(allRepo, r)
-				if len(allRepo) > 100 {
-					return nil, errors.New("repository listing limit exceeded (maximum 100)")
+				if limited, _ := ctx.Value(repositoryBudgetKey{}).(bool); limited && len(allRepo) > 1000 {
+					return nil, errors.New("repository listing budget exceeded (maximum 1000)")
 				}
 			}
 		}
@@ -326,7 +329,7 @@ func (g *riskenGitHubClient) listRepositoryForOrgWithOption(ctx context.Context,
 		Type:        githubVisibilityAll,
 	}
 	for pageCount := 0; ; pageCount++ {
-		if pageCount >= 10 {
+		if limited, _ := ctx.Value(repositoryBudgetKey{}).(bool); limited && pageCount >= 10 {
 			return nil, errors.New("github pagination budget exceeded")
 		}
 		repos, resp, err := repository.ListByOrg(ctx, login, opt)
@@ -335,8 +338,8 @@ func (g *riskenGitHubClient) listRepositoryForOrgWithOption(ctx context.Context,
 		}
 		g.logger.Infof(ctx, "Success GitHub API for user repos, login:%s, option:%+v, repo_count: %d, response:%+v", login, opt, len(repos), resp)
 		allRepo = append(allRepo, repos...)
-		if len(allRepo) > 100 {
-			return nil, errors.New("repository listing limit exceeded (maximum 100)")
+		if limited, _ := ctx.Value(repositoryBudgetKey{}).(bool); limited && len(allRepo) > 1000 {
+			return nil, errors.New("repository listing budget exceeded (maximum 1000)")
 		}
 		if resp.NextPage == 0 {
 			break
@@ -401,4 +404,10 @@ func (g *riskenGitHubClient) validatePATBaseURL(baseURL string) (*url.URL, error
 		u.Path += "/"
 	}
 	return u, nil
+}
+
+type repositoryBudgetKey struct{}
+
+func WithRepositoryBudget(ctx context.Context) context.Context {
+	return context.WithValue(ctx, repositoryBudgetKey{}, true)
 }

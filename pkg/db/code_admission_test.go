@@ -19,16 +19,25 @@ func TestCodeScanAdmission(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			client, m, err := newDBMock()
 			require.NoError(t, err)
+
 			m.ExpectBegin()
-			m.ExpectExec("INSERT INTO code_scan_admission").WithArgs(uint32(1), tt.kind).WillReturnResult(sqlmock.NewResult(0, 1))
-			m.ExpectQuery("SELECT started_at > CURRENT_TIMESTAMP - INTERVAL 1 HOUR AS limited FROM code_scan_admission").WithArgs(uint32(1), tt.kind).WillReturnRows(sqlmock.NewRows([]string{"limited"}).AddRow(tt.recent))
+			keys := []uint32{0, 2}
+			if tt.recent {
+				keys = keys[:1]
+			}
+			for _, key := range keys {
+				m.ExpectExec("INSERT INTO code_scan_admission").WithArgs(uint32(1), key, tt.kind).WillReturnResult(sqlmock.NewResult(0, 1))
+				m.ExpectQuery("SELECT started_at > CURRENT_TIMESTAMP").WithArgs(uint32(1), key, tt.kind).WillReturnRows(sqlmock.NewRows([]string{"limited"}).AddRow(tt.recent))
+			}
 
 			if !tt.recent {
 				table := map[string]string{"gitleaks": "code_gitleaks_setting", "dependency": "code_dependency_setting", "codescan": "code_codescan_setting"}[tt.kind]
 				m.ExpectQuery("SELECT COALESCE.* FROM "+table).WithArgs(uint32(1), uint32(2)).WillReturnRows(sqlmock.NewRows([]string{"running"}).AddRow(tt.running))
 
 				if tt.allowed {
-					m.ExpectExec("UPDATE code_scan_admission SET started_at").WithArgs(uint32(1), tt.kind).WillReturnResult(sqlmock.NewResult(0, 1))
+					for _, key := range keys {
+						m.ExpectExec("UPDATE code_scan_admission SET started_at").WithArgs(uint32(1), key, tt.kind).WillReturnResult(sqlmock.NewResult(0, 1))
+					}
 				}
 			}
 			m.ExpectCommit()

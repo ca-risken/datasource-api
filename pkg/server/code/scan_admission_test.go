@@ -15,7 +15,7 @@ import (
 func TestDuplicateCodeScanRejectedBeforeExternalCalls(t *testing.T) {
 	cases := []struct {
 		name, get string
-		setting   interface{}
+		setting   any
 		invoke    func(*CodeService) error
 	}{
 		{"gitleaks", "GetGitleaksSetting", &model.CodeGitleaksSetting{}, func(c *CodeService) error {

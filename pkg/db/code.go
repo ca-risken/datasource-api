@@ -1847,23 +1847,34 @@ func (c *Client) DeleteCodeScanRepository(ctx context.Context, projectID uint32,
 	return nil
 }
 
+type scheduledCodeScanKey struct{}
+
+func WithScheduledCodeScan(ctx context.Context) context.Context {
+	return context.WithValue(ctx, scheduledCodeScanKey{}, true)
+}
 func (c *Client) TryStartCodeScan(ctx context.Context, projectID, githubSettingID uint32, scanType string) (bool, error) {
 	tables := map[string]string{"gitleaks": "code_gitleaks_setting", "dependency": "code_dependency_setting", "codescan": "code_codescan_setting"}
 	table, ok := tables[scanType]
 	if !ok {
 		return false, errors.New("invalid scan type")
 	}
+	keys := []uint32{0, githubSettingID}
+	if scheduled, _ := ctx.Value(scheduledCodeScanKey{}).(bool); scheduled {
+		keys = keys[1:]
+	}
 	started := false
 	err := c.MasterDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("INSERT INTO code_scan_admission (project_id, scan_type, started_at) VALUES (?, ?, '1970-01-01 00:00:01') ON DUPLICATE KEY UPDATE project_id = VALUES(project_id)", projectID, scanType).Error; err != nil {
-			return err
-		}
-		var admission struct{ Limited bool }
-		if err := tx.Raw("SELECT started_at > CURRENT_TIMESTAMP - INTERVAL 1 HOUR AS limited FROM code_scan_admission WHERE project_id = ? AND scan_type = ? FOR UPDATE", projectID, scanType).Scan(&admission).Error; err != nil {
-			return err
-		}
-		if admission.Limited {
-			return nil
+		for _, key := range keys {
+			if err := tx.Exec("INSERT INTO code_scan_admission (project_id, github_setting_id, scan_type, started_at) VALUES (?, ?, ?, '1970-01-01 00:00:01') ON DUPLICATE KEY UPDATE project_id = VALUES(project_id)", projectID, key, scanType).Error; err != nil {
+				return err
+			}
+			var admission struct{ Limited bool }
+			if err := tx.Raw("SELECT started_at > CURRENT_TIMESTAMP - INTERVAL 1 HOUR AS limited FROM code_scan_admission WHERE project_id = ? AND github_setting_id = ? AND scan_type = ? FOR UPDATE", projectID, key, scanType).Scan(&admission).Error; err != nil {
+				return err
+			}
+			if admission.Limited {
+				return nil
+			}
 		}
 		var setting struct{ Running bool }
 		if err := tx.Raw("SELECT COALESCE(status = 'IN_PROGRESS' AND scan_at > CURRENT_TIMESTAMP - INTERVAL 24 HOUR, FALSE) AS running FROM "+table+" WHERE project_id = ? AND code_github_setting_id = ? FOR UPDATE", projectID, githubSettingID).First(&setting).Error; err != nil {
@@ -1872,9 +1883,10 @@ func (c *Client) TryStartCodeScan(ctx context.Context, projectID, githubSettingI
 		if setting.Running {
 			return nil
 		}
-
-		if err := tx.Exec("UPDATE code_scan_admission SET started_at = CURRENT_TIMESTAMP WHERE project_id = ? AND scan_type = ?", projectID, scanType).Error; err != nil {
-			return err
+		for _, key := range keys {
+			if err := tx.Exec("UPDATE code_scan_admission SET started_at = CURRENT_TIMESTAMP WHERE project_id = ? AND github_setting_id = ? AND scan_type = ?", projectID, key, scanType).Error; err != nil {
+				return err
+			}
 		}
 		started = true
 		return nil

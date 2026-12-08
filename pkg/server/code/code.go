@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ca-risken/core/proto/project"
+	"github.com/ca-risken/datasource-api/pkg/db"
 	"github.com/ca-risken/datasource-api/pkg/github"
 	"github.com/ca-risken/datasource-api/pkg/message"
 	"github.com/ca-risken/datasource-api/pkg/model"
@@ -828,6 +829,8 @@ func (c *CodeService) InvokeScanGitleaks(ctx context.Context, req *code.InvokeSc
 		return nil, status.Error(codes.ResourceExhausted, "code scan is already running or the project scan budget is exhausted")
 	}
 
+	ctx = github.WithRepositoryBudget(ctx)
+
 	// Get list of repositories filtered by GitleaksSetting (RepositoryPattern, ScanPublic/Internal/Private, etc.)
 	repos, err := c.listGitleaksTargetRepository(ctx, req.ProjectId, req.GithubSettingId)
 	if err != nil {
@@ -945,6 +948,8 @@ func (c *CodeService) InvokeScanDependency(ctx context.Context, req *code.Invoke
 		return nil, status.Error(codes.ResourceExhausted, "code scan is already running or the project scan budget is exhausted")
 	}
 
+	ctx = github.WithRepositoryBudget(ctx)
+
 	// Get list of repositories filtered by DependencySetting (RepositoryPattern)
 	repos, err := c.listDependencyTargetRepository(ctx, req.ProjectId, req.GithubSettingId)
 	if err != nil {
@@ -1058,6 +1063,8 @@ func (c *CodeService) InvokeScanCodeScan(ctx context.Context, req *code.InvokeSc
 		return nil, status.Error(codes.ResourceExhausted, "code scan is already running or the project scan budget is exhausted")
 	}
 
+	ctx = github.WithRepositoryBudget(ctx)
+
 	// Get list of repositories filtered by CodeScanSetting (RepositoryPattern, ScanPublic/Internal/Private, etc.)
 	repos, err := c.listCodescanTargetRepository(ctx, req.ProjectId, req.GithubSettingId)
 	if err != nil {
@@ -1158,6 +1165,7 @@ func (c *CodeService) InvokeScanCodeScan(ctx context.Context, req *code.InvokeSc
 }
 
 func (c *CodeService) InvokeScanAll(ctx context.Context, _ *empty.Empty) (*empty.Empty, error) {
+	ctx = db.WithScheduledCodeScan(ctx)
 	listGitleaks, err := c.repository.ListGitleaksSetting(ctx, 0)
 	if err != nil {
 		return nil, err

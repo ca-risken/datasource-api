@@ -43,6 +43,14 @@ func TestCodeScanAdmissionMySQL(t *testing.T) {
 			ok, err := c.TryStartCodeScan(context.Background(), 1, 2, tt.kind)
 			require.NoError(t, err)
 			require.False(t, ok)
+			require.NoError(t, c.MasterDB.Exec("INSERT INTO "+tt.table+" (project_id,code_github_setting_id,code_data_source_id,status) VALUES(1,3,1,'OK')").Error)
+			ok, err = c.TryStartCodeScan(WithScheduledCodeScan(context.Background()), 1, 3, tt.kind)
+			require.NoError(t, err)
+			require.True(t, ok)
+			ok, err = c.TryStartCodeScan(WithScheduledCodeScan(context.Background()), 1, 3, tt.kind)
+			require.NoError(t, err)
+			require.False(t, ok)
+
 		})
 	}
 }
