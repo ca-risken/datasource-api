@@ -85,6 +85,22 @@ func (d *DataSourceService) AnalyzeAttackFlow(ctx context.Context, req *datasour
 		if d.gcpClient == nil {
 			return nil, status.Errorf(codes.FailedPrecondition, "gcp service is not available")
 		}
+		registrations, err := d.dbClient.ListGCP(ctx, req.ProjectId, 0, req.CloudId)
+		if err != nil {
+			return nil, status.Error(codes.Internal, "failed to resolve GCP registration")
+		}
+		if registrations == nil || len(*registrations) != 1 {
+			return nil, status.Error(codes.PermissionDenied, "GCP project is not registered")
+		}
+		registration := (*registrations)[0]
+		if registration.ProjectID != req.ProjectId || registration.GCPProjectID != req.CloudId || registration.VerificationCode == "" {
+			return nil, status.Error(codes.PermissionDenied, "GCP project is not verified")
+		}
+		verified, err := d.gcpClient.VerifyCode(ctx, registration.GCPProjectID, registration.VerificationCode)
+		if err != nil || !verified {
+			return nil, status.Error(codes.PermissionDenied, "GCP project verification failed")
+		}
+		ctx = attackflow.WithGCPProjectScope(ctx, req.ProjectId)
 		csp = gcp.NewGCP(req, d.gcpClient, d.logger)
 	default:
 		return nil, status.Errorf(codes.InvalidArgument, "invalid cloud type: %s", req.CloudType)
