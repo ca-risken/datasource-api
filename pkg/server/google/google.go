@@ -107,9 +107,9 @@ func (g *GoogleService) PutGCP(ctx context.Context, req *google.PutGCPRequest) (
 	var registered *model.GCP
 	var err error
 	if req.Gcp.GcpId == 0 {
-		registered, err = g.repository.UpsertGCP(ctx, req.Gcp)
+		registered, err = g.repository.UpsertGCPByCloudProject(ctx, req.ProjectId, req.Gcp)
 	} else {
-		registered, err = g.repository.UpdateGCP(ctx, req.Gcp)
+		registered, err = g.repository.UpdateGCPByID(ctx, req.ProjectId, req.Gcp)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, status.Error(codes.NotFound, "GCP setting not found")
 		}

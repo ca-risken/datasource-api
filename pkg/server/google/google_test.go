@@ -228,7 +228,7 @@ func TestPutGCP(t *testing.T) {
 				Name: "one", ProjectId: 1, GcpProjectId: "pj", VerificationCode: "valid code"},
 			},
 			want:         wantSaved,
-			mockMethod:   "UpsertGCP",
+			mockMethod:   "UpsertGCPByCloudProject",
 			mockResponse: saved,
 		},
 		{
@@ -237,7 +237,7 @@ func TestPutGCP(t *testing.T) {
 				GcpId: 1, Name: "one", ProjectId: 1, GcpProjectId: "pj", VerificationCode: "valid code"},
 			},
 			want:         wantSaved,
-			mockMethod:   "UpdateGCP",
+			mockMethod:   "UpdateGCPByID",
 			mockResponse: saved,
 		},
 		{
@@ -250,7 +250,7 @@ func TestPutGCP(t *testing.T) {
 			input: &google.PutGCPRequest{ProjectId: 1, Gcp: &google.GCPForUpsert{
 				GcpId: 1, Name: "one", ProjectId: 1, GcpProjectId: "pj", VerificationCode: "valid code"},
 			},
-			mockMethod: "UpdateGCP",
+			mockMethod: "UpdateGCPByID",
 			mockError:  gorm.ErrInvalidDB,
 			wantErr:    true,
 		},
@@ -259,7 +259,7 @@ func TestPutGCP(t *testing.T) {
 			input: &google.PutGCPRequest{ProjectId: 1, Gcp: &google.GCPForUpsert{
 				GcpId: 1, Name: "one", ProjectId: 1, GcpProjectId: "pj", VerificationCode: "valid code"},
 			},
-			mockMethod: "UpdateGCP",
+			mockMethod: "UpdateGCPByID",
 			mockError:  gorm.ErrRecordNotFound,
 			wantErr:    true,
 			wantCode:   codes.NotFound,
@@ -272,7 +272,7 @@ func TestPutGCP(t *testing.T) {
 			svc := GoogleService{repository: mockDB}
 
 			if c.mockMethod != "" {
-				mockDB.On(c.mockMethod, ctx, c.input.Gcp).Return(c.mockResponse, c.mockError).Once()
+				mockDB.On(c.mockMethod, ctx, c.input.ProjectId, c.input.Gcp).Return(c.mockResponse, c.mockError).Once()
 			}
 			got, err := svc.PutGCP(ctx, c.input)
 			if c.wantCode != codes.OK && status.Code(err) != c.wantCode {
