@@ -833,6 +833,9 @@ func (c *CodeService) InvokeScanGitleaks(ctx context.Context, req *code.InvokeSc
 
 	// Get list of repositories filtered by GitleaksSetting (RepositoryPattern, ScanPublic/Internal/Private, etc.)
 	repos, err := c.listGitleaksTargetRepository(ctx, req.ProjectId, req.GithubSettingId)
+	if err == nil && len(repos) > 100 {
+		err = status.Error(codes.ResourceExhausted, "too many repositories for one code scan (maximum 100)")
+	}
 	if err != nil {
 		c.logger.Errorf(ctx, "Error listing repositories for gitleaks: project_id=%d, github_setting_id=%d, err=%+v", req.ProjectId, req.GithubSettingId, err)
 		if _, updateErr := c.repository.UpsertGitleaksSetting(ctx, &code.GitleaksSettingForUpsert{
@@ -853,9 +856,6 @@ func (c *CodeService) InvokeScanGitleaks(ctx context.Context, req *code.InvokeSc
 		return nil, fmt.Errorf("listing repositories: %w", err)
 	}
 
-	if len(repos) > 100 {
-		return nil, status.Error(codes.ResourceExhausted, "too many repositories for one code scan (maximum 100)")
-	}
 	if len(repos) == 0 {
 		c.logger.Warnf(ctx, "No repositories found for gitleaks scan: project_id=%d, github_setting_id=%d (this may be expected if filter criteria exclude all repositories)",
 			req.ProjectId, req.GithubSettingId)
@@ -952,6 +952,9 @@ func (c *CodeService) InvokeScanDependency(ctx context.Context, req *code.Invoke
 
 	// Get list of repositories filtered by DependencySetting (RepositoryPattern)
 	repos, err := c.listDependencyTargetRepository(ctx, req.ProjectId, req.GithubSettingId)
+	if err == nil && len(repos) > 100 {
+		err = status.Error(codes.ResourceExhausted, "too many repositories for one code scan (maximum 100)")
+	}
 	if err != nil {
 		c.logger.Errorf(ctx, "Error listing repositories for dependency: project_id=%d, github_setting_id=%d, err=%+v", req.ProjectId, req.GithubSettingId, err)
 		if _, updateErr := c.repository.UpsertDependencySetting(ctx, &code.DependencySettingForUpsert{
@@ -969,9 +972,6 @@ func (c *CodeService) InvokeScanDependency(ctx context.Context, req *code.Invoke
 		return nil, fmt.Errorf("listing repositories: %w", err)
 	}
 
-	if len(repos) > 100 {
-		return nil, status.Error(codes.ResourceExhausted, "too many repositories for one code scan (maximum 100)")
-	}
 	if len(repos) == 0 {
 		c.logger.Warnf(ctx, "No repositories found for dependency scan: project_id=%d, github_setting_id=%d (filter may exclude all repositories)", req.ProjectId, req.GithubSettingId)
 		return &empty.Empty{}, nil
@@ -1067,6 +1067,9 @@ func (c *CodeService) InvokeScanCodeScan(ctx context.Context, req *code.InvokeSc
 
 	// Get list of repositories filtered by CodeScanSetting (RepositoryPattern, ScanPublic/Internal/Private, etc.)
 	repos, err := c.listCodescanTargetRepository(ctx, req.ProjectId, req.GithubSettingId)
+	if err == nil && len(repos) > 100 {
+		err = status.Error(codes.ResourceExhausted, "too many repositories for one code scan (maximum 100)")
+	}
 	if err != nil {
 		c.logger.Errorf(ctx, "Error listing repositories for codescan: project_id=%d, github_setting_id=%d, err=%+v", req.ProjectId, req.GithubSettingId, err)
 		if _, updateErr := c.repository.UpsertCodeScanSetting(ctx, &code.CodeScanSettingForUpsert{
@@ -1087,9 +1090,6 @@ func (c *CodeService) InvokeScanCodeScan(ctx context.Context, req *code.InvokeSc
 		return nil, fmt.Errorf("listing repositories: %w", err)
 	}
 
-	if len(repos) > 100 {
-		return nil, status.Error(codes.ResourceExhausted, "too many repositories for one code scan (maximum 100)")
-	}
 	if len(repos) == 0 {
 		c.logger.Warnf(ctx, "No repositories found for scanning: project_id=%d, github_setting_id=%d (this may be expected if filter criteria exclude all repositories)",
 			req.ProjectId, req.GithubSettingId)

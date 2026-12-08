@@ -20,7 +20,10 @@ func TestPATRedirectRemainsOnOrigin(t *testing.T) {
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			var received atomic.Int32
-			sink := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { received.Add(1); fmt.Fprint(w, `{"login":"test"}`) }))
+			sink := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				received.Add(1)
+				_, _ = fmt.Fprint(w, `{"login":"test"}`)
+			}))
 			defer sink.Close()
 			source := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/user" {
@@ -31,7 +34,7 @@ func TestPATRedirectRemainsOnOrigin(t *testing.T) {
 					http.Redirect(w, r, target, http.StatusFound)
 					return
 				}
-				fmt.Fprint(w, `{"login":"test"}`)
+				_, _ = fmt.Fprint(w, `{"login":"test"}`)
 			}))
 			defer source.Close()
 			u, err := url.Parse(source.URL)
