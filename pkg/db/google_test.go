@@ -14,32 +14,43 @@ import (
 )
 
 func TestUpsertGCP(t *testing.T) {
-	client, mock, err := newDBMock()
-	if err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		name         string
+		settingName  string
+		affectedRows int64
+	}{
+		{name: "create new setting", settingName: "initial name", affectedRows: 1},
+		{name: "update existing setting", settingName: "updated name", affectedRows: 2},
 	}
 	insert := `INSERT INTO gcp ( name, project_id, gcp_project_id, verification_code ) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE name=VALUES(name), gcp_project_id=VALUES(gcp_project_id), verification_code=VALUES(verification_code)`
 	selectByProject := `select * from gcp where project_id=? and gcp_project_id=?`
-	for _, name := range []string{"initial name", "updated name"} {
-		mock.ExpectExec("^"+regexp.QuoteMeta(insert)+"$").
-			WithArgs(name, 1, "cloud-project", "valid-code").
-			WillReturnResult(sqlmock.NewResult(1001, 1))
-		mock.ExpectQuery(regexp.QuoteMeta(selectByProject)).
-			WithArgs(1, "cloud-project").
-			WillReturnRows(sqlmock.NewRows([]string{"gcp_id", "project_id", "gcp_project_id", "name"}).
-				AddRow(1001, 1, "cloud-project", name))
-		got, err := client.UpsertGCP(context.Background(), 1, &google.GCPForUpsert{
-			GcpProjectId: "cloud-project", Name: name, VerificationCode: "valid-code",
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			client, mock, err := newDBMock()
+			if err != nil {
+				t.Fatal(err)
+			}
+			mock.ExpectExec("^"+regexp.QuoteMeta(insert)+"$").
+				WithArgs(c.settingName, 1, "cloud-project", "valid-code").
+				WillReturnResult(sqlmock.NewResult(1001, c.affectedRows))
+			mock.ExpectQuery(regexp.QuoteMeta(selectByProject)).
+				WithArgs(1, "cloud-project").
+				WillReturnRows(sqlmock.NewRows([]string{"gcp_id", "project_id", "gcp_project_id", "name"}).
+					AddRow(1001, 1, "cloud-project", c.settingName))
+
+			got, err := client.UpsertGCP(context.Background(), 1, &google.GCPForUpsert{
+				GcpProjectId: "cloud-project", Name: c.settingName, VerificationCode: "valid-code",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.GCPID != 1001 || got.ProjectID != 1 || got.Name != c.settingName {
+				t.Fatalf("unexpected saved setting: %+v", got)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.GCPID != 1001 || got.ProjectID != 1 || got.Name != name {
-			t.Fatalf("unexpected saved setting: %+v", got)
-		}
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatal(err)
 	}
 }
 
