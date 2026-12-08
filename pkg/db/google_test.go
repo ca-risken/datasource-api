@@ -18,7 +18,7 @@ func TestUpsertGCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	insert := `INSERT INTO gcp ( name, project_id, gcp_project_id, verification_code ) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE name=VALUES(name), verification_code=VALUES(verification_code)`
+	insert := `INSERT INTO gcp ( name, project_id, gcp_project_id, verification_code ) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE name=VALUES(name), gcp_project_id=VALUES(gcp_project_id), verification_code=VALUES(verification_code)`
 	selectByProject := `select * from gcp where project_id=? and gcp_project_id=?`
 	for _, name := range []string{"initial name", "updated name"} {
 		mock.ExpectExec("^"+regexp.QuoteMeta(insert)+"$").

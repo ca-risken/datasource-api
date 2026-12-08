@@ -104,6 +104,7 @@ INSERT INTO gcp (
 VALUES (?, ?, ?, ?)
 ON DUPLICATE KEY UPDATE
   name=VALUES(name),
+  gcp_project_id=VALUES(gcp_project_id),
   verification_code=VALUES(verification_code)
 `
 
