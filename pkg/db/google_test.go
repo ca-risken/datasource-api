@@ -14,7 +14,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestUpsertGCPWithoutID(t *testing.T) {
+func TestUpsertGCPByGCPProjectID(t *testing.T) {
 	client, mock, err := newDBMock()
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +29,7 @@ func TestUpsertGCPWithoutID(t *testing.T) {
 			WithArgs(1, "cloud-project").
 			WillReturnRows(sqlmock.NewRows([]string{"gcp_id", "project_id", "gcp_project_id", "name"}).
 				AddRow(1001, 1, "cloud-project", name))
-		got, err := client.UpsertGCP(context.Background(), &google.GCPForUpsert{
+		got, err := client.UpsertGCPByGCPProjectID(context.Background(), &google.GCPForUpsert{
 			ProjectId: 1, GcpProjectId: "cloud-project", Name: name, VerificationCode: "valid-code",
 		})
 		if err != nil {
@@ -44,7 +44,7 @@ func TestUpsertGCPWithoutID(t *testing.T) {
 	}
 }
 
-func TestUpsertGCPWithID(t *testing.T) {
+func TestUpdateGCP(t *testing.T) {
 	cases := []struct {
 		name        string
 		hasOwner    bool
@@ -79,7 +79,7 @@ func TestUpsertGCPWithID(t *testing.T) {
 					WithArgs(1, 1001).WillReturnRows(rows)
 			}
 
-			got, err := client.UpsertGCP(context.Background(), &google.GCPForUpsert{
+			got, err := client.UpdateGCP(context.Background(), &google.GCPForUpsert{
 				GcpId: 1001, ProjectId: 1, GcpProjectId: "cloud-project", Name: "updated name", VerificationCode: "valid-code",
 			})
 			if !errors.Is(err, c.wantErr) {

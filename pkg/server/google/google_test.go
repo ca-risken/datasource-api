@@ -206,26 +206,39 @@ func TestGetGCP(t *testing.T) {
 
 func TestPutGCP(t *testing.T) {
 	now := time.Now()
+	saved := &model.GCP{
+		GCPID: 1, Name: "one", ProjectID: 1, GCPProjectID: "pj", VerificationCode: "valid code", CreatedAt: now, UpdatedAt: now,
+	}
+	wantSaved := &google.PutGCPResponse{Gcp: &google.GCP{
+		GcpId: 1, Name: "one", ProjectId: 1, GcpProjectId: "pj", VerificationCode: "valid code", CreatedAt: now.Unix(), UpdatedAt: now.Unix(),
+	}}
 	cases := []struct {
 		name         string
 		input        *google.PutGCPRequest
 		want         *google.PutGCPResponse
-		mockResponce *model.GCP
+		mockMethod   string
+		mockResponse *model.GCP
 		mockError    error
 		wantErr      bool
 		wantCode     codes.Code
 	}{
 		{
-			name: "OK",
+			name: "save without a setting ID",
+			input: &google.PutGCPRequest{ProjectId: 1, Gcp: &google.GCPForUpsert{
+				Name: "one", ProjectId: 1, GcpProjectId: "pj", VerificationCode: "valid code"},
+			},
+			want:         wantSaved,
+			mockMethod:   "UpsertGCPByGCPProjectID",
+			mockResponse: saved,
+		},
+		{
+			name: "update by setting ID",
 			input: &google.PutGCPRequest{ProjectId: 1, Gcp: &google.GCPForUpsert{
 				GcpId: 1, Name: "one", ProjectId: 1, GcpProjectId: "pj", VerificationCode: "valid code"},
 			},
-			want: &google.PutGCPResponse{Gcp: &google.GCP{
-				GcpId: 1, Name: "one", ProjectId: 1, GcpProjectId: "pj", VerificationCode: "valid code", CreatedAt: now.Unix(), UpdatedAt: now.Unix()},
-			},
-			mockResponce: &model.GCP{
-				GCPID: 1, Name: "one", ProjectID: 1, GCPProjectID: "pj", VerificationCode: "valid code", CreatedAt: now, UpdatedAt: now,
-			},
+			want:         wantSaved,
+			mockMethod:   "UpdateGCP",
+			mockResponse: saved,
 		},
 		{
 			name:    "NG invalid param",
@@ -237,36 +250,39 @@ func TestPutGCP(t *testing.T) {
 			input: &google.PutGCPRequest{ProjectId: 1, Gcp: &google.GCPForUpsert{
 				GcpId: 1, Name: "one", ProjectId: 1, GcpProjectId: "pj", VerificationCode: "valid code"},
 			},
-			mockError: gorm.ErrInvalidDB,
-			wantErr:   true,
+			mockMethod: "UpdateGCP",
+			mockError:  gorm.ErrInvalidDB,
+			wantErr:    true,
 		},
 		{
 			name: "GCP setting is outside the project or missing",
 			input: &google.PutGCPRequest{ProjectId: 1, Gcp: &google.GCPForUpsert{
 				GcpId: 1, Name: "one", ProjectId: 1, GcpProjectId: "pj", VerificationCode: "valid code"},
 			},
-			mockError: gorm.ErrRecordNotFound,
-			wantErr:   true,
-			wantCode:  codes.NotFound,
+			mockMethod: "UpdateGCP",
+			mockError:  gorm.ErrRecordNotFound,
+			wantErr:    true,
+			wantCode:   codes.NotFound,
 		},
 		{
 			name: "GCP project is already registered",
 			input: &google.PutGCPRequest{ProjectId: 1, Gcp: &google.GCPForUpsert{
 				GcpId: 1, Name: "one", ProjectId: 1, GcpProjectId: "pj", VerificationCode: "valid code"},
 			},
-			mockError: gorm.ErrDuplicatedKey,
-			wantErr:   true,
-			wantCode:  codes.AlreadyExists,
+			mockMethod: "UpdateGCP",
+			mockError:  gorm.ErrDuplicatedKey,
+			wantErr:    true,
+			wantCode:   codes.AlreadyExists,
 		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			var ctx context.Context
+			ctx := context.Background()
 			mockDB := mocks.NewGoogleRepoInterface(t)
 			svc := GoogleService{repository: mockDB}
 
-			if c.mockResponce != nil || c.mockError != nil {
-				mockDB.On("UpsertGCP", test.RepeatMockAnything(2)...).Return(c.mockResponce, c.mockError).Once()
+			if c.mockMethod != "" {
+				mockDB.On(c.mockMethod, ctx, c.input.Gcp).Return(c.mockResponse, c.mockError).Once()
 			}
 			got, err := svc.PutGCP(ctx, c.input)
 			if c.wantCode != codes.OK && status.Code(err) != c.wantCode {

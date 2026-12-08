@@ -19,7 +19,8 @@ type GoogleRepoInterface interface {
 	// gcp
 	ListGCP(ctx context.Context, projectID, gcpID uint32, gcpProjectID string) (*[]model.GCP, error)
 	GetGCP(ctx context.Context, projectID, gcpID uint32) (*model.GCP, error)
-	UpsertGCP(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error)
+	UpsertGCPByGCPProjectID(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error)
+	UpdateGCP(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error)
 	DeleteGCP(ctx context.Context, projectID uint32, gcpID uint32) error
 
 	// gcp_data_source
@@ -109,10 +110,7 @@ ON DUPLICATE KEY UPDATE
   verification_code=VALUES(verification_code)
 `
 
-func (c *Client) UpsertGCP(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error) {
-	if gcp.GcpId != 0 {
-		return c.updateGCP(ctx, gcp)
-	}
+func (c *Client) UpsertGCPByGCPProjectID(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error) {
 	if err := c.MasterDB.WithContext(ctx).Exec(insertUpsertGCP,
 		convertZeroValueToNull(gcp.Name),
 		gcp.ProjectId,
@@ -130,7 +128,7 @@ SET name = ?, gcp_project_id = ?, verification_code = ?
 WHERE project_id = ? AND gcp_id = ?
 `
 
-func (c *Client) updateGCP(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error) {
+func (c *Client) UpdateGCP(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error) {
 	db := c.MasterDB.WithContext(ctx)
 	if err := db.Exec(updateGCP,
 		convertZeroValueToNull(gcp.Name),

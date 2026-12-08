@@ -104,9 +104,15 @@ func (g *GoogleService) PutGCP(ctx context.Context, req *google.PutGCPRequest) (
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
-	registered, err := g.repository.UpsertGCP(ctx, req.Gcp)
-	if errors.Is(err, gorm.ErrRecordNotFound) && req.Gcp.GcpId != 0 {
-		return nil, status.Error(codes.NotFound, "GCP setting not found")
+	var registered *model.GCP
+	var err error
+	if req.Gcp.GcpId == 0 {
+		registered, err = g.repository.UpsertGCPByGCPProjectID(ctx, req.Gcp)
+	} else {
+		registered, err = g.repository.UpdateGCP(ctx, req.Gcp)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, status.Error(codes.NotFound, "GCP setting not found")
+		}
 	}
 	if errors.Is(err, gorm.ErrDuplicatedKey) {
 		return nil, status.Error(codes.AlreadyExists, "GCP project is already registered")
