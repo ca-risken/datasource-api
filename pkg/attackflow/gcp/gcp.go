@@ -49,7 +49,7 @@ func (g *GCP) GetInitialServiceAnalyzer(ctx context.Context, req *datasource.Ana
 func (g *GCP) getResource(ctx context.Context, req *datasource.AnalyzeAttackFlowRequest) (*datasource.Resource, error) {
 	var r *datasource.Resource
 	// read cache
-	cachedResource, err := attackflow.GetAttackFlowCache(req.CloudId, req.ResourceName)
+	cachedResource, err := attackflow.GetAttackFlowCache(attackflow.GCPScopedCacheID(ctx, req.CloudId), req.ResourceName)
 	if err != nil {
 		return nil, err
 	}
