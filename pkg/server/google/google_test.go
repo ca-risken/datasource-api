@@ -228,7 +228,7 @@ func TestPutGCP(t *testing.T) {
 				Name: "one", ProjectId: 1, GcpProjectId: "pj", VerificationCode: "valid code"},
 			},
 			want:         wantSaved,
-			mockMethod:   "UpsertGCPByGCPProjectID",
+			mockMethod:   "UpsertGCP",
 			mockResponse: saved,
 		},
 		{
@@ -263,16 +263,6 @@ func TestPutGCP(t *testing.T) {
 			mockError:  gorm.ErrRecordNotFound,
 			wantErr:    true,
 			wantCode:   codes.NotFound,
-		},
-		{
-			name: "GCP project is already registered",
-			input: &google.PutGCPRequest{ProjectId: 1, Gcp: &google.GCPForUpsert{
-				GcpId: 1, Name: "one", ProjectId: 1, GcpProjectId: "pj", VerificationCode: "valid code"},
-			},
-			mockMethod: "UpdateGCP",
-			mockError:  gorm.ErrDuplicatedKey,
-			wantErr:    true,
-			wantCode:   codes.AlreadyExists,
 		},
 	}
 	for _, c := range cases {

@@ -2,14 +2,11 @@ package db
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/ca-risken/datasource-api/pkg/model"
 	"github.com/ca-risken/datasource-api/proto/google"
-	"github.com/go-sql-driver/mysql"
 	"github.com/vikyd/zero"
-	"gorm.io/gorm"
 )
 
 type GoogleRepoInterface interface {
@@ -19,7 +16,7 @@ type GoogleRepoInterface interface {
 	// gcp
 	ListGCP(ctx context.Context, projectID, gcpID uint32, gcpProjectID string) (*[]model.GCP, error)
 	GetGCP(ctx context.Context, projectID, gcpID uint32) (*model.GCP, error)
-	UpsertGCPByGCPProjectID(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error)
+	UpsertGCP(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error)
 	UpdateGCP(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error)
 	DeleteGCP(ctx context.Context, projectID uint32, gcpID uint32) error
 
@@ -110,7 +107,7 @@ ON DUPLICATE KEY UPDATE
   verification_code=VALUES(verification_code)
 `
 
-func (c *Client) UpsertGCPByGCPProjectID(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error) {
+func (c *Client) UpsertGCP(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error) {
 	if err := c.MasterDB.WithContext(ctx).Exec(insertUpsertGCP,
 		convertZeroValueToNull(gcp.Name),
 		gcp.ProjectId,
@@ -137,10 +134,6 @@ func (c *Client) UpdateGCP(ctx context.Context, gcp *google.GCPForUpsert) (*mode
 		gcp.ProjectId,
 		gcp.GcpId,
 	).Error; err != nil {
-		var mysqlErr *mysql.MySQLError
-		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
-			return nil, gorm.ErrDuplicatedKey
-		}
 		return nil, err
 	}
 	var data model.GCP

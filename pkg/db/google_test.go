@@ -10,11 +10,10 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/ca-risken/datasource-api/proto/google"
-	"github.com/go-sql-driver/mysql"
 	"gorm.io/gorm"
 )
 
-func TestUpsertGCPByGCPProjectID(t *testing.T) {
+func TestUpsertGCP(t *testing.T) {
 	client, mock, err := newDBMock()
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +28,7 @@ func TestUpsertGCPByGCPProjectID(t *testing.T) {
 			WithArgs(1, "cloud-project").
 			WillReturnRows(sqlmock.NewRows([]string{"gcp_id", "project_id", "gcp_project_id", "name"}).
 				AddRow(1001, 1, "cloud-project", name))
-		got, err := client.UpsertGCPByGCPProjectID(context.Background(), &google.GCPForUpsert{
+		got, err := client.UpsertGCP(context.Background(), &google.GCPForUpsert{
 			ProjectId: 1, GcpProjectId: "cloud-project", Name: name, VerificationCode: "valid-code",
 		})
 		if err != nil {
@@ -49,13 +48,11 @@ func TestUpdateGCP(t *testing.T) {
 		name        string
 		hasOwner    bool
 		changedRows int64
-		updateErr   error
 		wantErr     error
 	}{
 		{name: "owner update", hasOwner: true, changedRows: 1},
 		{name: "same values", hasOwner: true},
 		{name: "other project or missing ID", wantErr: gorm.ErrRecordNotFound},
-		{name: "duplicate GCP project", hasOwner: true, updateErr: &mysql.MySQLError{Number: 1062}, wantErr: gorm.ErrDuplicatedKey},
 	}
 	selectByID := `select * from gcp where project_id=? and gcp_id=?`
 	update := `UPDATE gcp SET name = ?, gcp_project_id = ?, verification_code = ? WHERE project_id = ? AND gcp_id = ?`
@@ -65,19 +62,15 @@ func TestUpdateGCP(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			exec := mock.ExpectExec("^"+regexp.QuoteMeta(update)+"$").
-				WithArgs("updated name", "cloud-project", "valid-code", 1, 1001)
-			if c.updateErr != nil {
-				exec.WillReturnError(c.updateErr)
-			} else {
-				exec.WillReturnResult(sqlmock.NewResult(0, c.changedRows))
-				rows := sqlmock.NewRows([]string{"gcp_id", "project_id", "name"})
-				if c.hasOwner {
-					rows.AddRow(1001, 1, "updated name")
-				}
-				mock.ExpectQuery("^"+regexp.QuoteMeta(selectByID)+"$").
-					WithArgs(1, 1001).WillReturnRows(rows)
+			mock.ExpectExec("^"+regexp.QuoteMeta(update)+"$").
+				WithArgs("updated name", "cloud-project", "valid-code", 1, 1001).
+				WillReturnResult(sqlmock.NewResult(0, c.changedRows))
+			rows := sqlmock.NewRows([]string{"gcp_id", "project_id", "name"})
+			if c.hasOwner {
+				rows.AddRow(1001, 1, "updated name")
 			}
+			mock.ExpectQuery("^"+regexp.QuoteMeta(selectByID)+"$").
+				WithArgs(1, 1001).WillReturnRows(rows)
 
 			got, err := client.UpdateGCP(context.Background(), &google.GCPForUpsert{
 				GcpId: 1001, ProjectId: 1, GcpProjectId: "cloud-project", Name: "updated name", VerificationCode: "valid-code",
