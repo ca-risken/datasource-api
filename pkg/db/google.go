@@ -16,7 +16,8 @@ type GoogleRepoInterface interface {
 	// gcp
 	ListGCP(ctx context.Context, projectID, gcpID uint32, gcpProjectID string) (*[]model.GCP, error)
 	GetGCP(ctx context.Context, projectID, gcpID uint32) (*model.GCP, error)
-	UpsertGCP(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error)
+	UpsertGCP(ctx context.Context, projectID uint32, gcp *google.GCPForUpsert) (*model.GCP, error)
+	UpdateGCPByID(ctx context.Context, projectID uint32, gcp *google.GCPForUpsert) (*model.GCP, error)
 	DeleteGCP(ctx context.Context, projectID uint32, gcpID uint32) error
 
 	// gcp_data_source
@@ -95,31 +96,52 @@ func (c *Client) GetGCP(ctx context.Context, projectID, gcpID uint32) (*model.GC
 
 const insertUpsertGCP = `
 INSERT INTO gcp (
-  gcp_id,
   name,
   project_id,
   gcp_project_id,
   verification_code
 )
-VALUES (?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?)
 ON DUPLICATE KEY UPDATE
   name=VALUES(name),
-  project_id=VALUES(project_id),
   gcp_project_id=VALUES(gcp_project_id),
   verification_code=VALUES(verification_code)
 `
 
-func (c *Client) UpsertGCP(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error) {
+func (c *Client) UpsertGCP(ctx context.Context, projectID uint32, gcp *google.GCPForUpsert) (*model.GCP, error) {
 	if err := c.MasterDB.WithContext(ctx).Exec(insertUpsertGCP,
-		gcp.GcpId,
 		convertZeroValueToNull(gcp.Name),
-		gcp.ProjectId,
+		projectID,
 		gcp.GcpProjectId,
 		gcp.VerificationCode,
 	).Error; err != nil {
 		return nil, err
 	}
-	return c.GetGCPByUniqueIndex(ctx, gcp.ProjectId, gcp.GcpProjectId)
+	return c.GetGCPByUniqueIndex(ctx, projectID, gcp.GcpProjectId)
+}
+
+const updateGCP = `
+UPDATE gcp
+SET name = ?, gcp_project_id = ?, verification_code = ?
+WHERE project_id = ? AND gcp_id = ?
+`
+
+func (c *Client) UpdateGCPByID(ctx context.Context, projectID uint32, gcp *google.GCPForUpsert) (*model.GCP, error) {
+	db := c.MasterDB.WithContext(ctx)
+	if err := db.Exec(updateGCP,
+		convertZeroValueToNull(gcp.Name),
+		gcp.GcpProjectId,
+		gcp.VerificationCode,
+		projectID,
+		gcp.GcpId,
+	).Error; err != nil {
+		return nil, err
+	}
+	var data model.GCP
+	if err := db.Raw(selectGetGCP, projectID, gcp.GcpId).First(&data).Error; err != nil {
+		return nil, err
+	}
+	return &data, nil
 }
 
 const selectGetGCPByUniqueIndex string = `select * from gcp where project_id=? and gcp_project_id=?`

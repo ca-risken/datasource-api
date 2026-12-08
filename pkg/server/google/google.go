@@ -15,6 +15,8 @@ import (
 	"github.com/ca-risken/datasource-api/pkg/model"
 	"github.com/ca-risken/datasource-api/proto/google"
 	"github.com/vikyd/zero"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"gorm.io/gorm"
 )
 
@@ -102,11 +104,20 @@ func (g *GoogleService) PutGCP(ctx context.Context, req *google.PutGCPRequest) (
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
-	registerd, err := g.repository.UpsertGCP(ctx, req.Gcp)
+	var registered *model.GCP
+	var err error
+	if req.Gcp.GcpId == 0 {
+		registered, err = g.repository.UpsertGCP(ctx, req.ProjectId, req.Gcp)
+	} else {
+		registered, err = g.repository.UpdateGCPByID(ctx, req.ProjectId, req.Gcp)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, status.Error(codes.NotFound, "GCP setting not found")
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
-	return &google.PutGCPResponse{Gcp: convertGCP(registerd)}, nil
+	return &google.PutGCPResponse{Gcp: convertGCP(registered)}, nil
 }
 
 func (g *GoogleService) DeleteGCP(ctx context.Context, req *google.DeleteGCPRequest) (*google.Empty, error) {

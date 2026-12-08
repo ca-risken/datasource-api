@@ -262,6 +262,36 @@ func (_m *GoogleRepoInterface) ListGoogleDataSource(ctx context.Context, googleD
 	return r0, r1
 }
 
+// UpdateGCPByID provides a mock function with given fields: ctx, projectID, gcp
+func (_m *GoogleRepoInterface) UpdateGCPByID(ctx context.Context, projectID uint32, gcp *google.GCPForUpsert) (*model.GCP, error) {
+	ret := _m.Called(ctx, projectID, gcp)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpdateGCPByID")
+	}
+
+	var r0 *model.GCP
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, uint32, *google.GCPForUpsert) (*model.GCP, error)); ok {
+		return rf(ctx, projectID, gcp)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, uint32, *google.GCPForUpsert) *model.GCP); ok {
+		r0 = rf(ctx, projectID, gcp)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*model.GCP)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, uint32, *google.GCPForUpsert) error); ok {
+		r1 = rf(ctx, projectID, gcp)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
 // UpdateGCPErrorNotifiedAt provides a mock function with given fields: ctx, errNotifiedAt, gcpID, googleDataSourceID, projectID
 func (_m *GoogleRepoInterface) UpdateGCPErrorNotifiedAt(ctx context.Context, errNotifiedAt interface{}, gcpID uint32, googleDataSourceID uint32, projectID uint32) error {
 	ret := _m.Called(ctx, errNotifiedAt, gcpID, googleDataSourceID, projectID)
@@ -280,9 +310,9 @@ func (_m *GoogleRepoInterface) UpdateGCPErrorNotifiedAt(ctx context.Context, err
 	return r0
 }
 
-// UpsertGCP provides a mock function with given fields: ctx, gcp
-func (_m *GoogleRepoInterface) UpsertGCP(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error) {
-	ret := _m.Called(ctx, gcp)
+// UpsertGCP provides a mock function with given fields: ctx, projectID, gcp
+func (_m *GoogleRepoInterface) UpsertGCP(ctx context.Context, projectID uint32, gcp *google.GCPForUpsert) (*model.GCP, error) {
+	ret := _m.Called(ctx, projectID, gcp)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UpsertGCP")
@@ -290,19 +320,19 @@ func (_m *GoogleRepoInterface) UpsertGCP(ctx context.Context, gcp *google.GCPFor
 
 	var r0 *model.GCP
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, *google.GCPForUpsert) (*model.GCP, error)); ok {
-		return rf(ctx, gcp)
+	if rf, ok := ret.Get(0).(func(context.Context, uint32, *google.GCPForUpsert) (*model.GCP, error)); ok {
+		return rf(ctx, projectID, gcp)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, *google.GCPForUpsert) *model.GCP); ok {
-		r0 = rf(ctx, gcp)
+	if rf, ok := ret.Get(0).(func(context.Context, uint32, *google.GCPForUpsert) *model.GCP); ok {
+		r0 = rf(ctx, projectID, gcp)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*model.GCP)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, *google.GCPForUpsert) error); ok {
-		r1 = rf(ctx, gcp)
+	if rf, ok := ret.Get(1).(func(context.Context, uint32, *google.GCPForUpsert) error); ok {
+		r1 = rf(ctx, projectID, gcp)
 	} else {
 		r1 = ret.Error(1)
 	}
