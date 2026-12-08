@@ -13,6 +13,7 @@ import (
 )
 
 type CodeRepoInterface interface {
+	TryStartCodeScan(ctx context.Context, projectID, githubSettingID uint32, scanType string) (bool, error)
 	// code_data_source
 	ListCodeDataSource(ctx context.Context, codeDataSourceID uint32, name string) (*[]model.CodeDataSource, error)
 
@@ -193,6 +194,25 @@ WHERE project_id = ?
 `
 
 func (c *Client) UpdateGitHubSetting(ctx context.Context, data *code.GitHubSettingForUpsert) (*model.CodeGitHubSetting, error) {
+	var updated *model.CodeGitHubSetting
+	err := c.MasterDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var saved model.CodeGitHubSetting
+		if err := tx.Raw("SELECT * FROM code_github_setting WHERE project_id = ? AND code_github_setting_id = ? FOR UPDATE", data.ProjectId, data.GithubSettingId).First(&saved).Error; err != nil {
+			return err
+		}
+		if saved.PersonalAccessToken != "" && data.PersonalAccessToken == "" && data.AuthMode != code.GitHubAuthModeGitHubApp && saved.BaseURL != data.BaseUrl {
+			return errors.New("changing the GitHub API destination requires a new PAT")
+		}
+		scoped := *c
+		scoped.MasterDB = tx
+		var err error
+		updated, err = scoped.updateGitHubSetting(ctx, data)
+		return err
+	})
+	return updated, err
+}
+
+func (c *Client) updateGitHubSetting(ctx context.Context, data *code.GitHubSettingForUpsert) (*model.CodeGitHubSetting, error) {
 	if data.AuthMode == code.GitHubAuthModeGitHubApp {
 		return c.updateGitHubAppSetting(ctx, data)
 	}
@@ -1825,4 +1845,39 @@ func (c *Client) DeleteCodeScanRepository(ctx context.Context, projectID uint32,
 		return err
 	}
 	return nil
+}
+
+func (c *Client) TryStartCodeScan(ctx context.Context, projectID, githubSettingID uint32, scanType string) (bool, error) {
+	tables := map[string]string{"gitleaks": "code_gitleaks_setting", "dependency": "code_dependency_setting", "codescan": "code_codescan_setting"}
+	table, ok := tables[scanType]
+	if !ok {
+		return false, errors.New("invalid scan type")
+	}
+	started := false
+	err := c.MasterDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("INSERT INTO code_scan_admission (project_id, scan_type, started_at) VALUES (?, ?, '1970-01-01 00:00:01') ON DUPLICATE KEY UPDATE project_id = VALUES(project_id)", projectID, scanType).Error; err != nil {
+			return err
+		}
+		var admission struct{ Limited bool }
+		if err := tx.Raw("SELECT started_at > CURRENT_TIMESTAMP - INTERVAL 1 HOUR AS limited FROM code_scan_admission WHERE project_id = ? AND scan_type = ? FOR UPDATE", projectID, scanType).Scan(&admission).Error; err != nil {
+			return err
+		}
+		if admission.Limited {
+			return nil
+		}
+		var setting struct{ Running bool }
+		if err := tx.Raw("SELECT COALESCE(status = 'IN_PROGRESS' AND scan_at > CURRENT_TIMESTAMP - INTERVAL 24 HOUR, FALSE) AS running FROM "+table+" WHERE project_id = ? AND code_github_setting_id = ? FOR UPDATE", projectID, githubSettingID).First(&setting).Error; err != nil {
+			return err
+		}
+		if setting.Running {
+			return nil
+		}
+
+		if err := tx.Exec("UPDATE code_scan_admission SET started_at = CURRENT_TIMESTAMP WHERE project_id = ? AND scan_type = ?", projectID, scanType).Error; err != nil {
+			return err
+		}
+		started = true
+		return nil
+	})
+	return started, err
 }
