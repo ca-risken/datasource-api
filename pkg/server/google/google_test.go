@@ -228,7 +228,7 @@ func TestPutGCP(t *testing.T) {
 				Name: "one", ProjectId: 1, GcpProjectId: "pj", VerificationCode: "valid code"},
 			},
 			want:         wantSaved,
-			mockMethod:   "UpsertGCPByCloudProject",
+			mockMethod:   "UpsertGCP",
 			mockResponse: saved,
 		},
 		{

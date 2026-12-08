@@ -16,7 +16,7 @@ type GoogleRepoInterface interface {
 	// gcp
 	ListGCP(ctx context.Context, projectID, gcpID uint32, gcpProjectID string) (*[]model.GCP, error)
 	GetGCP(ctx context.Context, projectID, gcpID uint32) (*model.GCP, error)
-	UpsertGCPByCloudProject(ctx context.Context, projectID uint32, gcp *google.GCPForUpsert) (*model.GCP, error)
+	UpsertGCP(ctx context.Context, projectID uint32, gcp *google.GCPForUpsert) (*model.GCP, error)
 	UpdateGCPByID(ctx context.Context, projectID uint32, gcp *google.GCPForUpsert) (*model.GCP, error)
 	DeleteGCP(ctx context.Context, projectID uint32, gcpID uint32) error
 
@@ -108,7 +108,7 @@ ON DUPLICATE KEY UPDATE
   verification_code=VALUES(verification_code)
 `
 
-func (c *Client) UpsertGCPByCloudProject(ctx context.Context, projectID uint32, gcp *google.GCPForUpsert) (*model.GCP, error) {
+func (c *Client) UpsertGCP(ctx context.Context, projectID uint32, gcp *google.GCPForUpsert) (*model.GCP, error) {
 	if err := c.MasterDB.WithContext(ctx).Exec(insertUpsertGCP,
 		convertZeroValueToNull(gcp.Name),
 		projectID,

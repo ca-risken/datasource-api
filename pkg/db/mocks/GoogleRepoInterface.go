@@ -310,12 +310,12 @@ func (_m *GoogleRepoInterface) UpdateGCPErrorNotifiedAt(ctx context.Context, err
 	return r0
 }
 
-// UpsertGCPByCloudProject provides a mock function with given fields: ctx, projectID, gcp
-func (_m *GoogleRepoInterface) UpsertGCPByCloudProject(ctx context.Context, projectID uint32, gcp *google.GCPForUpsert) (*model.GCP, error) {
+// UpsertGCP provides a mock function with given fields: ctx, projectID, gcp
+func (_m *GoogleRepoInterface) UpsertGCP(ctx context.Context, projectID uint32, gcp *google.GCPForUpsert) (*model.GCP, error) {
 	ret := _m.Called(ctx, projectID, gcp)
 
 	if len(ret) == 0 {
-		panic("no return value specified for UpsertGCPByCloudProject")
+		panic("no return value specified for UpsertGCP")
 	}
 
 	var r0 *model.GCP

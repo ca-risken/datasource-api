@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestUpsertGCPByCloudProject(t *testing.T) {
+func TestUpsertGCP(t *testing.T) {
 	client, mock, err := newDBMock()
 	if err != nil {
 		t.Fatal(err)
@@ -28,7 +28,7 @@ func TestUpsertGCPByCloudProject(t *testing.T) {
 			WithArgs(1, "cloud-project").
 			WillReturnRows(sqlmock.NewRows([]string{"gcp_id", "project_id", "gcp_project_id", "name"}).
 				AddRow(1001, 1, "cloud-project", name))
-		got, err := client.UpsertGCPByCloudProject(context.Background(), 1, &google.GCPForUpsert{
+		got, err := client.UpsertGCP(context.Background(), 1, &google.GCPForUpsert{
 			GcpProjectId: "cloud-project", Name: name, VerificationCode: "valid-code",
 		})
 		if err != nil {
