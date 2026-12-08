@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ca-risken/core/proto/project"
+	"github.com/ca-risken/datasource-api/pkg/db"
 	"github.com/ca-risken/datasource-api/pkg/github"
 	"github.com/ca-risken/datasource-api/pkg/message"
 	"github.com/ca-risken/datasource-api/pkg/model"
@@ -16,6 +17,8 @@ import (
 	"github.com/golang/protobuf/ptypes/empty"
 	ghub "github.com/google/go-github/v44/github"
 	"github.com/vikyd/zero"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"gorm.io/gorm"
 )
 
@@ -818,8 +821,21 @@ func (c *CodeService) InvokeScanGitleaks(ctx context.Context, req *code.InvokeSc
 		return nil, err
 	}
 
+	started, err := c.repository.TryStartCodeScan(ctx, req.ProjectId, req.GithubSettingId, "gitleaks")
+	if err != nil {
+		return nil, err
+	}
+	if !started {
+		return nil, status.Error(codes.ResourceExhausted, "code scan is already running or the project scan budget is exhausted")
+	}
+
+	ctx = github.WithRepositoryBudget(ctx)
+
 	// Get list of repositories filtered by GitleaksSetting (RepositoryPattern, ScanPublic/Internal/Private, etc.)
 	repos, err := c.listGitleaksTargetRepository(ctx, req.ProjectId, req.GithubSettingId)
+	if err == nil && len(repos) > 100 {
+		err = status.Error(codes.ResourceExhausted, "too many repositories for one code scan (maximum 100)")
+	}
 	if err != nil {
 		c.logger.Errorf(ctx, "Error listing repositories for gitleaks: project_id=%d, github_setting_id=%d, err=%+v", req.ProjectId, req.GithubSettingId, err)
 		if _, updateErr := c.repository.UpsertGitleaksSetting(ctx, &code.GitleaksSettingForUpsert{
@@ -924,8 +940,21 @@ func (c *CodeService) InvokeScanDependency(ctx context.Context, req *code.Invoke
 		return nil, err
 	}
 
+	started, err := c.repository.TryStartCodeScan(ctx, req.ProjectId, req.GithubSettingId, "dependency")
+	if err != nil {
+		return nil, err
+	}
+	if !started {
+		return nil, status.Error(codes.ResourceExhausted, "code scan is already running or the project scan budget is exhausted")
+	}
+
+	ctx = github.WithRepositoryBudget(ctx)
+
 	// Get list of repositories filtered by DependencySetting (RepositoryPattern)
 	repos, err := c.listDependencyTargetRepository(ctx, req.ProjectId, req.GithubSettingId)
+	if err == nil && len(repos) > 100 {
+		err = status.Error(codes.ResourceExhausted, "too many repositories for one code scan (maximum 100)")
+	}
 	if err != nil {
 		c.logger.Errorf(ctx, "Error listing repositories for dependency: project_id=%d, github_setting_id=%d, err=%+v", req.ProjectId, req.GithubSettingId, err)
 		if _, updateErr := c.repository.UpsertDependencySetting(ctx, &code.DependencySettingForUpsert{
@@ -1026,8 +1055,21 @@ func (c *CodeService) InvokeScanCodeScan(ctx context.Context, req *code.InvokeSc
 		return nil, err
 	}
 
+	started, err := c.repository.TryStartCodeScan(ctx, req.ProjectId, req.GithubSettingId, "codescan")
+	if err != nil {
+		return nil, err
+	}
+	if !started {
+		return nil, status.Error(codes.ResourceExhausted, "code scan is already running or the project scan budget is exhausted")
+	}
+
+	ctx = github.WithRepositoryBudget(ctx)
+
 	// Get list of repositories filtered by CodeScanSetting (RepositoryPattern, ScanPublic/Internal/Private, etc.)
 	repos, err := c.listCodescanTargetRepository(ctx, req.ProjectId, req.GithubSettingId)
+	if err == nil && len(repos) > 100 {
+		err = status.Error(codes.ResourceExhausted, "too many repositories for one code scan (maximum 100)")
+	}
 	if err != nil {
 		c.logger.Errorf(ctx, "Error listing repositories for codescan: project_id=%d, github_setting_id=%d, err=%+v", req.ProjectId, req.GithubSettingId, err)
 		if _, updateErr := c.repository.UpsertCodeScanSetting(ctx, &code.CodeScanSettingForUpsert{
@@ -1123,6 +1165,7 @@ func (c *CodeService) InvokeScanCodeScan(ctx context.Context, req *code.InvokeSc
 }
 
 func (c *CodeService) InvokeScanAll(ctx context.Context, _ *empty.Empty) (*empty.Empty, error) {
+	ctx = db.WithScheduledCodeScan(ctx)
 	listGitleaks, err := c.repository.ListGitleaksSetting(ctx, 0)
 	if err != nil {
 		return nil, err

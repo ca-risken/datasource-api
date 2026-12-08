@@ -309,11 +309,14 @@ func TestUpdateGitHubSetting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("An error '%s' was not expected when opening a stub database connection", err)
 	}
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT \* FROM code_github_setting WHERE project_id = \? AND code_github_setting_id = \? FOR UPDATE`).WithArgs(uint32(1), uint32(1)).WillReturnRows(sqlmock.NewRows([]string{"code_github_setting_id", "project_id", "base_url", "personal_access_token"}).AddRow(1, 1, "", "old-token"))
 	mock.ExpectExec(regexp.QuoteMeta(updateGitHubWithToken)).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT * FROM `code_github_setting` WHERE code_github_setting_id = ?")).WillReturnRows(sqlmock.NewRows([]string{
 		"code_github_setting_id", "name", "project_id", "type", "target_resource", "github_user", "personal_access_token", "created_at", "updated_at"}).
 		AddRow(uint32(1), "updated", uint32(1), "ORGANIZATION", "target", "user", "token", now, now))
 
+	mock.ExpectCommit()
 	got, err := db.UpdateGitHubSetting(context.Background(), &code.GitHubSettingForUpsert{
 		GithubSettingId:     1,
 		Name:                "updated",
