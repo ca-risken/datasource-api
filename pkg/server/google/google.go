@@ -15,6 +15,8 @@ import (
 	"github.com/ca-risken/datasource-api/pkg/model"
 	"github.com/ca-risken/datasource-api/proto/google"
 	"github.com/vikyd/zero"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"gorm.io/gorm"
 )
 
@@ -102,11 +104,17 @@ func (g *GoogleService) PutGCP(ctx context.Context, req *google.PutGCPRequest) (
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
-	registerd, err := g.repository.UpsertGCP(ctx, req.Gcp)
+	registered, err := g.repository.UpsertGCP(ctx, req.Gcp)
+	if errors.Is(err, gorm.ErrRecordNotFound) && req.Gcp.GcpId != 0 {
+		return nil, status.Error(codes.NotFound, "GCP setting not found")
+	}
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return nil, status.Error(codes.AlreadyExists, "GCP project is already registered")
+	}
 	if err != nil {
 		return nil, err
 	}
-	return &google.PutGCPResponse{Gcp: convertGCP(registerd)}, nil
+	return &google.PutGCPResponse{Gcp: convertGCP(registered)}, nil
 }
 
 func (g *GoogleService) DeleteGCP(ctx context.Context, req *google.DeleteGCPRequest) (*google.Empty, error) {

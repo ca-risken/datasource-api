@@ -2,11 +2,14 @@ package db
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/ca-risken/datasource-api/pkg/model"
 	"github.com/ca-risken/datasource-api/proto/google"
+	"github.com/go-sql-driver/mysql"
 	"github.com/vikyd/zero"
+	"gorm.io/gorm"
 )
 
 type GoogleRepoInterface interface {
@@ -95,31 +98,70 @@ func (c *Client) GetGCP(ctx context.Context, projectID, gcpID uint32) (*model.GC
 
 const insertUpsertGCP = `
 INSERT INTO gcp (
-  gcp_id,
   name,
   project_id,
   gcp_project_id,
   verification_code
 )
-VALUES (?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?)
 ON DUPLICATE KEY UPDATE
   name=VALUES(name),
-  project_id=VALUES(project_id),
-  gcp_project_id=VALUES(gcp_project_id),
   verification_code=VALUES(verification_code)
 `
 
 func (c *Client) UpsertGCP(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error) {
-	if err := c.MasterDB.WithContext(ctx).Exec(insertUpsertGCP,
-		gcp.GcpId,
-		convertZeroValueToNull(gcp.Name),
-		gcp.ProjectId,
-		gcp.GcpProjectId,
-		gcp.VerificationCode,
-	).Error; err != nil {
+	if gcp.GcpId != 0 {
+		return c.updateGCP(ctx, gcp)
+	}
+	var data model.GCP
+	err := c.MasterDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(insertUpsertGCP,
+			convertZeroValueToNull(gcp.Name),
+			gcp.ProjectId,
+			gcp.GcpProjectId,
+			gcp.VerificationCode,
+		).Error; err != nil {
+			return err
+		}
+		return tx.Raw(selectGetGCPByUniqueIndex, gcp.ProjectId, gcp.GcpProjectId).First(&data).Error
+	})
+	if err != nil {
 		return nil, err
 	}
-	return c.GetGCPByUniqueIndex(ctx, gcp.ProjectId, gcp.GcpProjectId)
+	return &data, nil
+}
+
+const updateGCP = `
+UPDATE gcp
+SET name = ?, gcp_project_id = ?, verification_code = ?
+WHERE project_id = ? AND gcp_id = ?
+`
+
+func (c *Client) updateGCP(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error) {
+	var data model.GCP
+	err := c.MasterDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Raw(selectGetGCP+" FOR UPDATE", gcp.ProjectId, gcp.GcpId).First(&data).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec(updateGCP,
+			convertZeroValueToNull(gcp.Name),
+			gcp.GcpProjectId,
+			gcp.VerificationCode,
+			gcp.ProjectId,
+			gcp.GcpId,
+		).Error; err != nil {
+			var mysqlErr *mysql.MySQLError
+			if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+				return gorm.ErrDuplicatedKey
+			}
+			return err
+		}
+		return tx.Raw(selectGetGCP, gcp.ProjectId, gcp.GcpId).First(&data).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &data, nil
 }
 
 const selectGetGCPByUniqueIndex string = `select * from gcp where project_id=? and gcp_project_id=?`

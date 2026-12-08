@@ -12,6 +12,8 @@ import (
 	"github.com/ca-risken/datasource-api/pkg/model"
 	"github.com/ca-risken/datasource-api/pkg/test"
 	"github.com/ca-risken/datasource-api/proto/google"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"gorm.io/gorm"
 )
 
@@ -211,6 +213,7 @@ func TestPutGCP(t *testing.T) {
 		mockResponce *model.GCP
 		mockError    error
 		wantErr      bool
+		wantCode     codes.Code
 	}{
 		{
 			name: "OK",
@@ -237,6 +240,24 @@ func TestPutGCP(t *testing.T) {
 			mockError: gorm.ErrInvalidDB,
 			wantErr:   true,
 		},
+		{
+			name: "GCP setting is outside the project or missing",
+			input: &google.PutGCPRequest{ProjectId: 1, Gcp: &google.GCPForUpsert{
+				GcpId: 1, Name: "one", ProjectId: 1, GcpProjectId: "pj", VerificationCode: "valid code"},
+			},
+			mockError: gorm.ErrRecordNotFound,
+			wantErr:   true,
+			wantCode:  codes.NotFound,
+		},
+		{
+			name: "GCP project is already registered",
+			input: &google.PutGCPRequest{ProjectId: 1, Gcp: &google.GCPForUpsert{
+				GcpId: 1, Name: "one", ProjectId: 1, GcpProjectId: "pj", VerificationCode: "valid code"},
+			},
+			mockError: gorm.ErrDuplicatedKey,
+			wantErr:   true,
+			wantCode:  codes.AlreadyExists,
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -248,6 +269,9 @@ func TestPutGCP(t *testing.T) {
 				mockDB.On("UpsertGCP", test.RepeatMockAnything(2)...).Return(c.mockResponce, c.mockError).Once()
 			}
 			got, err := svc.PutGCP(ctx, c.input)
+			if c.wantCode != codes.OK && status.Code(err) != c.wantCode {
+				t.Fatalf("want code %s, got %s", c.wantCode, status.Code(err))
+			}
 			if !c.wantErr && err != nil {
 				t.Fatalf("Unexpected error occured: %+v", err)
 			}
