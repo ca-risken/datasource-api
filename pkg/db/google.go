@@ -113,22 +113,15 @@ func (c *Client) UpsertGCP(ctx context.Context, gcp *google.GCPForUpsert) (*mode
 	if gcp.GcpId != 0 {
 		return c.updateGCP(ctx, gcp)
 	}
-	var data model.GCP
-	err := c.MasterDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec(insertUpsertGCP,
-			convertZeroValueToNull(gcp.Name),
-			gcp.ProjectId,
-			gcp.GcpProjectId,
-			gcp.VerificationCode,
-		).Error; err != nil {
-			return err
-		}
-		return tx.Raw(selectGetGCPByUniqueIndex, gcp.ProjectId, gcp.GcpProjectId).First(&data).Error
-	})
-	if err != nil {
+	if err := c.MasterDB.WithContext(ctx).Exec(insertUpsertGCP,
+		convertZeroValueToNull(gcp.Name),
+		gcp.ProjectId,
+		gcp.GcpProjectId,
+		gcp.VerificationCode,
+	).Error; err != nil {
 		return nil, err
 	}
-	return &data, nil
+	return c.GetGCPByUniqueIndex(ctx, gcp.ProjectId, gcp.GcpProjectId)
 }
 
 const updateGCP = `
@@ -138,27 +131,22 @@ WHERE project_id = ? AND gcp_id = ?
 `
 
 func (c *Client) updateGCP(ctx context.Context, gcp *google.GCPForUpsert) (*model.GCP, error) {
+	db := c.MasterDB.WithContext(ctx)
+	if err := db.Exec(updateGCP,
+		convertZeroValueToNull(gcp.Name),
+		gcp.GcpProjectId,
+		gcp.VerificationCode,
+		gcp.ProjectId,
+		gcp.GcpId,
+	).Error; err != nil {
+		var mysqlErr *mysql.MySQLError
+		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+			return nil, gorm.ErrDuplicatedKey
+		}
+		return nil, err
+	}
 	var data model.GCP
-	err := c.MasterDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Raw(selectGetGCP+" FOR UPDATE", gcp.ProjectId, gcp.GcpId).First(&data).Error; err != nil {
-			return err
-		}
-		if err := tx.Exec(updateGCP,
-			convertZeroValueToNull(gcp.Name),
-			gcp.GcpProjectId,
-			gcp.VerificationCode,
-			gcp.ProjectId,
-			gcp.GcpId,
-		).Error; err != nil {
-			var mysqlErr *mysql.MySQLError
-			if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
-				return gorm.ErrDuplicatedKey
-			}
-			return err
-		}
-		return tx.Raw(selectGetGCP, gcp.ProjectId, gcp.GcpId).First(&data).Error
-	})
-	if err != nil {
+	if err := db.Raw(selectGetGCP, gcp.ProjectId, gcp.GcpId).First(&data).Error; err != nil {
 		return nil, err
 	}
 	return &data, nil

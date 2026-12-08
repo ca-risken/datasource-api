@@ -22,7 +22,6 @@ func TestUpsertGCPWithoutID(t *testing.T) {
 	insert := `INSERT INTO gcp ( name, project_id, gcp_project_id, verification_code ) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE name=VALUES(name), verification_code=VALUES(verification_code)`
 	selectByProject := `select * from gcp where project_id=? and gcp_project_id=?`
 	for _, name := range []string{"initial name", "updated name"} {
-		mock.ExpectBegin()
 		mock.ExpectExec("^"+regexp.QuoteMeta(insert)+"$").
 			WithArgs(name, 1, "cloud-project", "valid-code").
 			WillReturnResult(sqlmock.NewResult(1001, 1))
@@ -30,8 +29,6 @@ func TestUpsertGCPWithoutID(t *testing.T) {
 			WithArgs(1, "cloud-project").
 			WillReturnRows(sqlmock.NewRows([]string{"gcp_id", "project_id", "gcp_project_id", "name"}).
 				AddRow(1001, 1, "cloud-project", name))
-		mock.ExpectCommit()
-
 		got, err := client.UpsertGCP(context.Background(), &google.GCPForUpsert{
 			ProjectId: 1, GcpProjectId: "cloud-project", Name: name, VerificationCode: "valid-code",
 		})
@@ -68,29 +65,18 @@ func TestUpsertGCPWithID(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rows := sqlmock.NewRows([]string{"gcp_id", "project_id"})
-			if c.hasOwner {
-				rows.AddRow(1001, 1)
-			}
-			mock.ExpectBegin()
-			mock.ExpectQuery("^"+regexp.QuoteMeta(selectByID+" FOR UPDATE")+"$").
-				WithArgs(1, 1001).WillReturnRows(rows)
-			if c.hasOwner {
-				exec := mock.ExpectExec("^"+regexp.QuoteMeta(update)+"$").
-					WithArgs("updated name", "cloud-project", "valid-code", 1, 1001)
-				if c.updateErr != nil {
-					exec.WillReturnError(c.updateErr)
-				} else {
-					exec.WillReturnResult(sqlmock.NewResult(0, c.changedRows))
-					mock.ExpectQuery("^"+regexp.QuoteMeta(selectByID)+"$").
-						WithArgs(1, 1001).
-						WillReturnRows(sqlmock.NewRows([]string{"gcp_id", "project_id", "name"}).
-							AddRow(1001, 1, "updated name"))
-					mock.ExpectCommit()
+			exec := mock.ExpectExec("^"+regexp.QuoteMeta(update)+"$").
+				WithArgs("updated name", "cloud-project", "valid-code", 1, 1001)
+			if c.updateErr != nil {
+				exec.WillReturnError(c.updateErr)
+			} else {
+				exec.WillReturnResult(sqlmock.NewResult(0, c.changedRows))
+				rows := sqlmock.NewRows([]string{"gcp_id", "project_id", "name"})
+				if c.hasOwner {
+					rows.AddRow(1001, 1, "updated name")
 				}
-			}
-			if c.wantErr != nil {
-				mock.ExpectRollback()
+				mock.ExpectQuery("^"+regexp.QuoteMeta(selectByID)+"$").
+					WithArgs(1, 1001).WillReturnRows(rows)
 			}
 
 			got, err := client.UpsertGCP(context.Background(), &google.GCPForUpsert{
