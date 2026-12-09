@@ -1,6 +1,7 @@
 package attackflow
 
 import (
+	"context"
 	"crypto/md5"
 	"encoding/json"
 	"fmt"
@@ -50,4 +51,14 @@ func GetAttackFlowCache(cloudID, resourceName string) (*datasource.Resource, err
 		return nil, err
 	}
 	return &resource, nil
+}
+
+type gcpProjectScopeKey struct{}
+
+func WithGCPProjectScope(ctx context.Context, projectID uint32) context.Context {
+	return context.WithValue(ctx, gcpProjectScopeKey{}, projectID)
+}
+func GCPScopedCacheID(ctx context.Context, cloudID string) string {
+	projectID, _ := ctx.Value(gcpProjectScopeKey{}).(uint32)
+	return fmt.Sprintf("gcp/%d/%s", projectID, cloudID)
 }
