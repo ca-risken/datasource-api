@@ -253,12 +253,16 @@ func (a *AzureService) InvokeScanAzure(ctx context.Context, req *azure.InvokeSca
 		return nil, err
 	}
 	if ok, err := a.azureClient.VerifyCode(ctx, az.SubscriptionID, az.VerificationCode); !ok || err != nil {
+		statusDetail := "verification code does not match"
+		if err != nil {
+			statusDetail = err.Error()
+		}
 		if _, upErr := a.repository.UpsertRelAzureDataSource(ctx, &azure.RelAzureDataSourceForUpsert{
 			AzureId:           data.AzureID,
 			AzureDataSourceId: data.AzureDataSourceID,
 			ProjectId:         data.ProjectID,
 			Status:            azure.Status_ERROR,
-			StatusDetail:      err.Error(),
+			StatusDetail:      statusDetail,
 			ScanAt:            data.ScanAt.Unix(),
 		}); upErr != nil {
 			return nil, upErr

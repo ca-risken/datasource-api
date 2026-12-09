@@ -546,3 +546,47 @@ func TestDetachRelAzureDataSource(t *testing.T) {
 		})
 	}
 }
+
+func TestInvokeScanAzureVerificationFailure(t *testing.T) {
+	cases := []struct {
+		name         string
+		statusDetail string
+	}{
+		{
+			name:         "verification code mismatch",
+			statusDetail: "verification code does not match",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.Background()
+			mockDB := mocks.NewAzureRepoInterface(t)
+			mockAzure := azuremock.NewAzureServiceClient(t)
+			svc := AzureService{repository: mockDB, azureClient: mockAzure, logger: logging.NewLogger()}
+			req := &azure.InvokeScanAzureRequest{ProjectId: 1, AzureId: 2, AzureDataSourceId: prowlerDataSourceID}
+			az := &model.Azure{SubscriptionID: "subscription-id", VerificationCode: "verification-code"}
+			data := &db.RelAzureDataSource{
+				AzureID:           req.AzureId,
+				AzureDataSourceID: req.AzureDataSourceId,
+				ProjectID:         req.ProjectId,
+				ScanAt:            time.Unix(1700000000, 0),
+			}
+			mockDB.On("GetAzure", ctx, req.ProjectId, req.AzureId).Return(az, nil).Once()
+			mockDB.On("GetRelAzureDataSource", ctx, req.ProjectId, req.AzureId, req.AzureDataSourceId).Return(data, nil).Once()
+			mockAzure.On("VerifyCode", ctx, az.SubscriptionID, az.VerificationCode).Return(false, nil).Once()
+			mockDB.On("UpsertRelAzureDataSource", ctx, &azure.RelAzureDataSourceForUpsert{
+				AzureId:           data.AzureID,
+				AzureDataSourceId: data.AzureDataSourceID,
+				ProjectId:         data.ProjectID,
+				Status:            azure.Status_ERROR,
+				StatusDetail:      c.statusDetail,
+				ScanAt:            data.ScanAt.Unix(),
+			}).Return(data, nil).Once()
+
+			resp, err := svc.InvokeScanAzure(ctx, req)
+			if err != nil || resp == nil {
+				t.Fatalf("InvokeScanAzure() = (%v, %v), want a response without an error", resp, err)
+			}
+		})
+	}
+}
