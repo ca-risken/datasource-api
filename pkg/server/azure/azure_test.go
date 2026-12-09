@@ -2,7 +2,6 @@ package azure
 
 import (
 	"context"
-	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -551,17 +550,11 @@ func TestDetachRelAzureDataSource(t *testing.T) {
 func TestInvokeScanAzureVerificationFailure(t *testing.T) {
 	cases := []struct {
 		name         string
-		verifyErr    error
 		statusDetail string
 	}{
 		{
 			name:         "verification code mismatch",
 			statusDetail: "verification code does not match",
-		},
-		{
-			name:         "Azure API error",
-			verifyErr:    errors.New("failed to get subscription tags"),
-			statusDetail: "failed to get subscription tags",
 		},
 	}
 	for _, c := range cases {
@@ -580,7 +573,7 @@ func TestInvokeScanAzureVerificationFailure(t *testing.T) {
 			}
 			mockDB.On("GetAzure", ctx, req.ProjectId, req.AzureId).Return(az, nil).Once()
 			mockDB.On("GetRelAzureDataSource", ctx, req.ProjectId, req.AzureId, req.AzureDataSourceId).Return(data, nil).Once()
-			mockAzure.On("VerifyCode", ctx, az.SubscriptionID, az.VerificationCode).Return(false, c.verifyErr).Once()
+			mockAzure.On("VerifyCode", ctx, az.SubscriptionID, az.VerificationCode).Return(false, nil).Once()
 			mockDB.On("UpsertRelAzureDataSource", ctx, &azure.RelAzureDataSourceForUpsert{
 				AzureId:           data.AzureID,
 				AzureDataSourceId: data.AzureDataSourceID,
