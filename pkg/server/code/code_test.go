@@ -1955,8 +1955,9 @@ func TestInvokeScan(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			var ctx context.Context
+			ctx := context.Background()
 			mockDB := mocks.NewCodeRepoInterface(t)
+			mockDB.On("TryStartCodeScan", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(true, nil).Maybe()
 			client := c.mockGithubClient
 			if client == nil {
 				client = newFakeGithubClient([]*ghub.Repository{
@@ -2127,6 +2128,7 @@ func TestVerifyGitHubAppUser(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			mockDB := mocks.NewCodeRepoInterface(t)
+			mockDB.On("TryStartCodeScan", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(true, nil).Maybe()
 			fakeGithubClient := &FakeGithubClient{err: c.githubClientError, verifiedUser: c.verifiedUser}
 			svc := CodeService{repository: mockDB, githubClient: fakeGithubClient, logger: logging.NewLogger()}
 
@@ -2357,8 +2359,9 @@ func TestInvokeScanDependency(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			var ctx context.Context
+			ctx := context.Background()
 			mockDB := mocks.NewCodeRepoInterface(t)
+			mockDB.On("TryStartCodeScan", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(true, nil).Maybe()
 			client := c.mockGithubClient
 			if client == nil {
 				client = newFakeGithubClient([]*ghub.Repository{
@@ -2770,8 +2773,9 @@ func TestInvokeScanAll(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			var ctx context.Context
+			ctx := context.Background()
 			mockDB := mocks.NewCodeRepoInterface(t)
+			mockDB.On("TryStartCodeScan", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(true, nil).Maybe()
 			mockProject := projectmock.NewProjectServiceClient(t)
 			githubClient := c.mockGithubClient
 			if githubClient == nil {
@@ -2858,7 +2862,7 @@ func TestInvokeScanAll(t *testing.T) {
 			}
 
 			if c.mockIsActiveResponse != nil || c.mockIsActiveError != nil {
-				mockProject.On("IsActive", ctx, &project.IsActiveRequest{ProjectId: c.ProjectID}).Return(c.mockIsActiveResponse, c.mockIsActiveError).Once()
+				mockProject.On("IsActive", mock.Anything, &project.IsActiveRequest{ProjectId: c.ProjectID}).Return(c.mockIsActiveResponse, c.mockIsActiveError).Once()
 			}
 			_, err := svc.InvokeScanAll(ctx, &empty.Empty{})
 			if !c.wantErr && err != nil {
@@ -2939,6 +2943,7 @@ func TestInvokeScanCodeScanInitializesRepositoriesBeforeSending(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			mockDB := mocks.NewCodeRepoInterface(t)
+			mockDB.On("TryStartCodeScan", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(true, nil).Maybe()
 			initialized := false
 			queue := &sequencedCodeQueue{sendErrors: c.sendErrors, missingMessageIDs: c.missingMessageIDs, initialized: &initialized}
 			svc := CodeService{
@@ -2995,6 +3000,7 @@ func TestInvokeScanCodeScanInitializesRepositoriesBeforeSending(t *testing.T) {
 
 func TestInvokeScanCodeScanRejectsEmptyRepositoryFullName(t *testing.T) {
 	mockDB := mocks.NewCodeRepoInterface(t)
+	mockDB.On("TryStartCodeScan", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(true, nil).Maybe()
 	setting := &model.CodeCodeScanSetting{
 		CodeGitHubSettingID: 1,
 		CodeDataSourceID:    1,

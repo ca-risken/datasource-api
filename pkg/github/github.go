@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	nethttp "net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -49,11 +50,12 @@ type GitHubV3Client struct {
 }
 
 type riskenGitHubClient struct {
-	defaultToken string
-	appAuth      *appAuth
-	userOAuth    *userOAuth
-	retryer      backoff.BackOff
-	logger       logging.Logger
+	allowedPATHosts map[string]struct{}
+	defaultToken    string
+	appAuth         *appAuth
+	userOAuth       *userOAuth
+	retryer         backoff.BackOff
+	logger          logging.Logger
 }
 
 func NewGithubClient(defaultToken string, logger logging.Logger) *riskenGitHubClient {
@@ -74,27 +76,37 @@ func NewGithubClientWithGitHubAppAuth(defaultToken string, appAuthCfg *AppAuthCo
 	if err != nil {
 		return nil, err
 	}
+	allowed := map[string]struct{}{"api.github.com": {}}
+	if appAuthCfg != nil {
+		for _, host := range appAuthCfg.AllowedBaseURLHosts {
+			allowed[strings.ToLower(host)] = struct{}{}
+		}
+	}
 	return &riskenGitHubClient{
-		defaultToken: defaultToken,
-		appAuth:      appAuth,
-		userOAuth:    userOAuth,
-		retryer:      backoff.WithMaxRetries(backoff.NewExponentialBackOff(), RETRY_NUM),
-		logger:       logger,
+		allowedPATHosts: allowed,
+		defaultToken:    defaultToken,
+		appAuth:         appAuth,
+		userOAuth:       userOAuth,
+		retryer:         backoff.WithMaxRetries(backoff.NewExponentialBackOff(), RETRY_NUM),
+		logger:          logger,
 	}, nil
 }
 
 func (g *riskenGitHubClient) newV3Client(ctx context.Context, token, baseURL string) (*GitHubV3Client, error) {
-	httpClient := oauth2.NewClient(ctx, oauth2.StaticTokenSource(
-		&oauth2.Token{AccessToken: getToken(token, g.defaultToken)},
-	))
-	client := github.NewClient(httpClient)
-	if baseURL != "" { // Default: "https://api.github.com/"
-		u, err := url.Parse(baseURL)
-		if err != nil {
-			return nil, err
-		}
-		client.BaseURL = u
+	base, err := g.validatePATBaseURL(baseURL)
+	if err != nil {
+		return nil, err
 	}
+	httpClient := oauth2.NewClient(ctx, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: getToken(token, g.defaultToken)}))
+	httpClient.Timeout = 30 * time.Second
+	httpClient.CheckRedirect = func(req *nethttp.Request, via []*nethttp.Request) error {
+		if len(via) >= 10 || req.URL.Scheme != base.Scheme || !strings.EqualFold(req.URL.Host, base.Host) {
+			return errors.New("github redirect origin is not allowed")
+		}
+		return nil
+	}
+	client := github.NewClient(httpClient)
+	client.BaseURL = base
 	return &GitHubV3Client{
 		Repositories: client.Repositories,
 		Apps:         client.Apps,
@@ -196,7 +208,10 @@ func (g *riskenGitHubClient) resolveAccessToken(ctx context.Context, config *cod
 func (g *riskenGitHubClient) listRepositoryForInstallation(ctx context.Context, appSvc GitHubAppService, targetResource string) ([]*github.Repository, error) {
 	var allRepo []*github.Repository
 	opt := &github.ListOptions{PerPage: 100}
-	for {
+	for pageCount := 0; ; pageCount++ {
+		if limited, _ := ctx.Value(repositoryBudgetKey{}).(bool); limited && pageCount >= 10 {
+			return nil, errors.New("github pagination budget exceeded")
+		}
 		repositories, resp, err := appSvc.ListRepos(ctx, opt)
 		if err != nil {
 			return nil, err
@@ -214,6 +229,9 @@ func (g *riskenGitHubClient) listRepositoryForInstallation(ctx context.Context, 
 			repos = filterRepositoriesByOwner(repos, targetResource)
 		}
 		allRepo = append(allRepo, repos...)
+		if limited, _ := ctx.Value(repositoryBudgetKey{}).(bool); limited && len(allRepo) > 1000 {
+			return nil, errors.New("repository listing budget exceeded (maximum 1000)")
+		}
 		if resp.NextPage == 0 {
 			break
 		}
@@ -257,7 +275,10 @@ func (g *riskenGitHubClient) listRepositoryForUserWithOption(ctx context.Context
 		Type:        githubVisibilityAll,
 	}
 
-	for {
+	for pageCount := 0; ; pageCount++ {
+		if limited, _ := ctx.Value(repositoryBudgetKey{}).(bool); limited && pageCount >= 10 {
+			return nil, errors.New("github pagination budget exceeded")
+		}
 		var repos []*github.Repository
 		var resp *github.Response
 		var err error
@@ -279,6 +300,9 @@ func (g *riskenGitHubClient) listRepositoryForUserWithOption(ctx context.Context
 			// Filter repositories by user owner
 			if r.Owner != nil && r.Owner.Login != nil && *r.Owner.Login == login {
 				allRepo = append(allRepo, r)
+				if limited, _ := ctx.Value(repositoryBudgetKey{}).(bool); limited && len(allRepo) > 1000 {
+					return nil, errors.New("repository listing budget exceeded (maximum 1000)")
+				}
 			}
 		}
 
@@ -304,13 +328,19 @@ func (g *riskenGitHubClient) listRepositoryForOrgWithOption(ctx context.Context,
 		ListOptions: github.ListOptions{PerPage: 100},
 		Type:        githubVisibilityAll,
 	}
-	for {
+	for pageCount := 0; ; pageCount++ {
+		if limited, _ := ctx.Value(repositoryBudgetKey{}).(bool); limited && pageCount >= 10 {
+			return nil, errors.New("github pagination budget exceeded")
+		}
 		repos, resp, err := repository.ListByOrg(ctx, login, opt)
 		if err != nil {
 			return nil, err
 		}
 		g.logger.Infof(ctx, "Success GitHub API for user repos, login:%s, option:%+v, repo_count: %d, response:%+v", login, opt, len(repos), resp)
 		allRepo = append(allRepo, repos...)
+		if limited, _ := ctx.Value(repositoryBudgetKey{}).(bool); limited && len(allRepo) > 1000 {
+			return nil, errors.New("repository listing budget exceeded (maximum 1000)")
+		}
 		if resp.NextPage == 0 {
 			break
 		}
@@ -353,4 +383,31 @@ func (t *riskenGitHubClient) newRetryLogger(ctx context.Context, funcName string
 	return func(err error, ti time.Duration) {
 		t.logger.Warnf(ctx, "[RetryLogger] %s error: duration=%+v, err=%+v", funcName, ti, err)
 	}
+}
+
+func (g *riskenGitHubClient) validatePATBaseURL(baseURL string) (*url.URL, error) {
+	if baseURL == "" {
+		baseURL = "https://api.github.com/"
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return nil, err
+	}
+	if u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (strings.EqualFold(u.Hostname(), "api.github.com") && u.Port() != "" && u.Port() != "443") {
+		return nil, errors.New("github base URL must be an HTTPS origin without credentials, query or fragment")
+	}
+	_, allowed := g.allowedPATHosts[strings.ToLower(u.Hostname())]
+	if !allowed && !strings.EqualFold(u.Hostname(), "api.github.com") {
+		return nil, errors.New("github base URL host is not allowed")
+	}
+	if !strings.HasSuffix(u.Path, "/") {
+		u.Path += "/"
+	}
+	return u, nil
+}
+
+type repositoryBudgetKey struct{}
+
+func WithRepositoryBudget(ctx context.Context) context.Context {
+	return context.WithValue(ctx, repositoryBudgetKey{}, true)
 }

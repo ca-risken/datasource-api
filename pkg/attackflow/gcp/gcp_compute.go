@@ -43,7 +43,7 @@ func (c *computeAnalyzer) Analyze(ctx context.Context, resp *datasource.AnalyzeA
 	*datasource.AnalyzeAttackFlowResponse, error,
 ) {
 	// cache
-	cachedResource, cachedMeta, err := getGcpComputeCache(c.resource.CloudId, c.resource.ResourceName)
+	cachedResource, cachedMeta, err := getGcpComputeCache(attackflow.GCPScopedCacheID(ctx, c.resource.CloudId), c.resource.ResourceName)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +90,7 @@ func (c *computeAnalyzer) Analyze(ctx context.Context, resp *datasource.AnalyzeA
 	resp = attackflow.SetNode(c.metadata.IsPublic, "", c.resource, resp)
 
 	// cache
-	if err := attackflow.SetAttackFlowCache(c.resource.CloudId, c.resource.ResourceName, c.resource); err != nil {
+	if err := attackflow.SetAttackFlowCache(attackflow.GCPScopedCacheID(ctx, c.resource.CloudId), c.resource.ResourceName, c.resource); err != nil {
 		return nil, err
 	}
 	return resp, nil
