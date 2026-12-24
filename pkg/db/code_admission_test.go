@@ -10,38 +10,44 @@ import (
 
 func TestCodeScanAdmission(t *testing.T) {
 	cases := []struct {
-		name               string
-		scheduled, limited bool
+		name, kind               string
+		recent, running, allowed bool
 	}{
-		{name: "manual available"},
-		{name: "manual project cooldown", limited: true},
-		{name: "scheduled available", scheduled: true},
-		{name: "scheduled setting busy", scheduled: true, limited: true},
+		{"first gitleaks", "gitleaks", false, false, true}, {"first dependency", "dependency", false, false, true}, {"first codescan", "codescan", false, false, true}, {"project cooldown", "gitleaks", true, false, false}, {"in progress", "gitleaks", false, true, false},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			client, m, err := newDBMock()
 			require.NoError(t, err)
-			ctx := context.Background()
-			if tt.scheduled {
-				ctx = WithScheduledCodeScan(ctx)
+
+			m.ExpectBegin()
+			keys := []uint32{0, 2}
+			if tt.recent {
+				keys = keys[:1]
 			}
-			m.ExpectQuery("SELECT COALESCE.*FROM code_gitleaks_setting WHERE project_id").
-				WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), uint32(1), uint32(2)).
-				WillReturnRows(sqlmock.NewRows([]string{"limited"}).AddRow(tt.scheduled && tt.limited))
-			if !tt.scheduled {
-				m.ExpectQuery("SELECT EXISTS.*FROM code_gitleaks_setting WHERE project_id").
-					WithArgs(uint32(1), sqlmock.AnyArg()).
-					WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(tt.limited))
+			for _, key := range keys {
+				m.ExpectExec("INSERT INTO code_scan_admission").WithArgs(uint32(1), key, tt.kind).WillReturnResult(sqlmock.NewResult(0, 1))
+				m.ExpectQuery("SELECT started_at > CURRENT_TIMESTAMP").WithArgs(uint32(1), key, tt.kind).WillReturnRows(sqlmock.NewRows([]string{"limited"}).AddRow(tt.recent))
 			}
-			got, err := client.TryStartCodeScan(ctx, 1, 2, "gitleaks")
+
+			if !tt.recent {
+				table := map[string]string{"gitleaks": "code_gitleaks_setting", "dependency": "code_dependency_setting", "codescan": "code_codescan_setting"}[tt.kind]
+				m.ExpectQuery("SELECT COALESCE.* FROM "+table).WithArgs(uint32(1), uint32(2)).WillReturnRows(sqlmock.NewRows([]string{"running"}).AddRow(tt.running))
+
+				if tt.allowed {
+					for _, key := range keys {
+						m.ExpectExec("UPDATE code_scan_admission SET started_at").WithArgs(uint32(1), key, tt.kind).WillReturnResult(sqlmock.NewResult(0, 1))
+					}
+				}
+			}
+			m.ExpectCommit()
+			got, err := client.TryStartCodeScan(context.Background(), 1, 2, tt.kind)
 			require.NoError(t, err)
-			require.Equal(t, !tt.limited, got)
+			require.Equal(t, tt.allowed, got)
 			require.NoError(t, m.ExpectationsWereMet())
 		})
 	}
 }
-
 func TestPATDestinationChangeRequiresToken(t *testing.T) {
 	cases := []struct {
 		name     string
