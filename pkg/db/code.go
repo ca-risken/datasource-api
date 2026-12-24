@@ -868,6 +868,10 @@ func (c *Client) InitializeGitleaksRepositories(ctx context.Context, projectID, 
 			return fmt.Errorf("github setting not found: project_id=%d, github_setting_id=%d", projectID, githubSettingID)
 		}
 
+		if err := checkScheduledCodeScan(ctx, tx, "code_gitleaks_setting", projectID, githubSettingID); err != nil {
+			return err
+		}
+
 		for _, repositoryFullName := range repositoryFullNames {
 			if err := tx.Exec(
 				initializeGitleaksRepository,
@@ -1226,6 +1230,10 @@ func (c *Client) InitializeDependencyRepositories(ctx context.Context, projectID
 		}
 		if !exists {
 			return fmt.Errorf("github setting not found: project_id=%d, github_setting_id=%d", projectID, githubSettingID)
+		}
+
+		if err := checkScheduledCodeScan(ctx, tx, "code_dependency_setting", projectID, githubSettingID); err != nil {
+			return err
 		}
 
 		for _, repositoryFullName := range repositoryFullNames {
@@ -1659,6 +1667,10 @@ func (c *Client) InitializeCodeScanRepositories(ctx context.Context, projectID, 
 			return fmt.Errorf("github setting not found: project_id=%d, github_setting_id=%d", projectID, githubSettingID)
 		}
 
+		if err := checkScheduledCodeScan(ctx, tx, "code_codescan_setting", projectID, githubSettingID); err != nil {
+			return err
+		}
+
 		for _, repositoryFullName := range repositoryFullNames {
 			if err := tx.Exec(
 				upsertCodeScanRepository,
@@ -1858,10 +1870,10 @@ func (c *Client) TryStartCodeScan(ctx context.Context, projectID, githubSettingI
 	if !ok {
 		return false, errors.New("invalid scan type")
 	}
-	keys := []uint32{0, githubSettingID}
 	if scheduled, _ := ctx.Value(scheduledCodeScanKey{}).(bool); scheduled {
-		keys = keys[1:]
+		return scheduledCodeScanAvailable(c.MasterDB.WithContext(ctx), table, projectID, githubSettingID, false)
 	}
+	keys := []uint32{0, githubSettingID}
 	started := false
 	err := c.MasterDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, key := range keys {
@@ -1892,4 +1904,38 @@ func (c *Client) TryStartCodeScan(ctx context.Context, projectID, githubSettingI
 		return nil
 	})
 	return started, err
+}
+
+var errScheduledCodeScanAlreadyStarted = errors.New("code scan is running or started within the last hour")
+
+func checkScheduledCodeScan(ctx context.Context, tx *gorm.DB, table string, projectID, githubSettingID uint32) error {
+	if scheduled, _ := ctx.Value(scheduledCodeScanKey{}).(bool); !scheduled {
+		return nil
+	}
+	available, err := scheduledCodeScanAvailable(tx, table, projectID, githubSettingID, true)
+	if err != nil {
+		return err
+	}
+	if !available {
+		return errScheduledCodeScanAlreadyStarted
+	}
+	return nil
+}
+
+// The scheduled preflight uses the existing setting's dispatch time.
+// Initialization repeats the check under a row lock before committing work for SQS.
+func scheduledCodeScanAvailable(db *gorm.DB, table string, projectID, githubSettingID uint32, lock bool) (bool, error) {
+	query := `
+SELECT COALESCE(
+	scan_at > CURRENT_TIMESTAMP - INTERVAL 1 HOUR
+	OR (status = 'IN_PROGRESS' AND scan_at > CURRENT_TIMESTAMP - INTERVAL 24 HOUR),
+	FALSE
+) AS limited
+FROM ` + table + ` WHERE project_id = ? AND code_github_setting_id = ?`
+	if lock {
+		query += " FOR UPDATE"
+	}
+	var setting struct{ Limited bool }
+	err := db.Raw(query, projectID, githubSettingID).First(&setting).Error
+	return err == nil && !setting.Limited, err
 }
