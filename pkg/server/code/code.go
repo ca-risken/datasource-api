@@ -829,7 +829,7 @@ func (c *CodeService) InvokeScanGitleaks(ctx context.Context, req *code.InvokeSc
 		return nil, status.Error(codes.ResourceExhausted, "code scan is already running or the project scan budget is exhausted")
 	}
 
-	ctx = github.WithRepositoryBudget(ctx)
+	ctx = github.WithRepositoryBudget(db.WithCodeScanPreparation(ctx))
 
 	// Get list of repositories filtered by GitleaksSetting (RepositoryPattern, ScanPublic/Internal/Private, etc.)
 	repos, err := c.listGitleaksTargetRepository(ctx, req.ProjectId, req.GithubSettingId)
@@ -880,6 +880,9 @@ func (c *CodeService) InvokeScanGitleaks(ctx context.Context, req *code.InvokeSc
 
 	scanAt := time.Now()
 	if err := c.repository.InitializeGitleaksRepositories(ctx, req.ProjectId, req.GithubSettingId, repositoryNames, scanAt); err != nil {
+		if errors.Is(err, db.ErrCodeScanAlreadyStarted) {
+			return nil, status.Error(codes.ResourceExhausted, err.Error())
+		}
 		c.logger.Errorf(ctx, "Failed to initialize gitleaks repository statuses: project_id=%d, github_setting_id=%d, err=%+v",
 			req.ProjectId, req.GithubSettingId, err)
 		return nil, fmt.Errorf("failed to initialize gitleaks repository statuses")
@@ -948,7 +951,7 @@ func (c *CodeService) InvokeScanDependency(ctx context.Context, req *code.Invoke
 		return nil, status.Error(codes.ResourceExhausted, "code scan is already running or the project scan budget is exhausted")
 	}
 
-	ctx = github.WithRepositoryBudget(ctx)
+	ctx = github.WithRepositoryBudget(db.WithCodeScanPreparation(ctx))
 
 	// Get list of repositories filtered by DependencySetting (RepositoryPattern)
 	repos, err := c.listDependencyTargetRepository(ctx, req.ProjectId, req.GithubSettingId)
@@ -995,6 +998,9 @@ func (c *CodeService) InvokeScanDependency(ctx context.Context, req *code.Invoke
 
 	scanAt := time.Now()
 	if err := c.repository.InitializeDependencyRepositories(ctx, req.ProjectId, req.GithubSettingId, repositoryNames, scanAt); err != nil {
+		if errors.Is(err, db.ErrCodeScanAlreadyStarted) {
+			return nil, status.Error(codes.ResourceExhausted, err.Error())
+		}
 		c.logger.Errorf(ctx, "Failed to initialize dependency repository statuses: project_id=%d, github_setting_id=%d, err=%+v",
 			req.ProjectId, req.GithubSettingId, err)
 		return nil, fmt.Errorf("failed to initialize dependency repository statuses")
@@ -1063,7 +1069,7 @@ func (c *CodeService) InvokeScanCodeScan(ctx context.Context, req *code.InvokeSc
 		return nil, status.Error(codes.ResourceExhausted, "code scan is already running or the project scan budget is exhausted")
 	}
 
-	ctx = github.WithRepositoryBudget(ctx)
+	ctx = github.WithRepositoryBudget(db.WithCodeScanPreparation(ctx))
 
 	// Get list of repositories filtered by CodeScanSetting (RepositoryPattern, ScanPublic/Internal/Private, etc.)
 	repos, err := c.listCodescanTargetRepository(ctx, req.ProjectId, req.GithubSettingId)
@@ -1114,6 +1120,9 @@ func (c *CodeService) InvokeScanCodeScan(ctx context.Context, req *code.InvokeSc
 
 	scanAt := time.Now()
 	if err := c.repository.InitializeCodeScanRepositories(ctx, req.ProjectId, req.GithubSettingId, repositoryNames, scanAt); err != nil {
+		if errors.Is(err, db.ErrCodeScanAlreadyStarted) {
+			return nil, status.Error(codes.ResourceExhausted, err.Error())
+		}
 		c.logger.Errorf(ctx, "Failed to initialize codescan repository statuses: project_id=%d, github_setting_id=%d, err=%+v",
 			req.ProjectId, req.GithubSettingId, err)
 		return nil, fmt.Errorf("failed to initialize codescan repository statuses")
