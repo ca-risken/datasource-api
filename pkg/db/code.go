@@ -642,6 +642,13 @@ ON DUPLICATE KEY UPDATE
 `
 
 func (c *Client) UpsertGitleaksSetting(ctx context.Context, data *code.GitleaksSettingForUpsert) (*model.CodeGitleaksSetting, error) {
+	// Scheduled invocations call this only to record a preparation failure.
+	if scheduled, _ := ctx.Value(scheduledCodeScanKey{}).(bool); scheduled && data.Status == code.Status_ERROR {
+		if err := c.recordScheduledCodeScanFailure(ctx, "code_gitleaks_setting", data.ProjectId, data.GithubSettingId, data.ScanAt, data.StatusDetail); err != nil {
+			return nil, err
+		}
+		return c.GetGitleaksSetting(ctx, data.ProjectId, data.GithubSettingId)
+	}
 	if err := c.MasterDB.WithContext(ctx).Exec(upsertGitleaksWithToken,
 		data.GithubSettingId,
 		data.CodeDataSourceId,
@@ -1086,6 +1093,13 @@ ON DUPLICATE KEY UPDATE
 `
 
 func (c *Client) UpsertDependencySetting(ctx context.Context, data *code.DependencySettingForUpsert) (*model.CodeDependencySetting, error) {
+	// Scheduled invocations call this only to record a preparation failure.
+	if scheduled, _ := ctx.Value(scheduledCodeScanKey{}).(bool); scheduled && data.Status == code.Status_ERROR {
+		if err := c.recordScheduledCodeScanFailure(ctx, "code_dependency_setting", data.ProjectId, data.GithubSettingId, data.ScanAt, data.StatusDetail); err != nil {
+			return nil, err
+		}
+		return c.GetDependencySetting(ctx, data.ProjectId, data.GithubSettingId)
+	}
 	if err := c.MasterDB.WithContext(ctx).Exec(upsertDependencySetting,
 		data.GithubSettingId,
 		data.CodeDataSourceId,
@@ -1456,6 +1470,13 @@ ON DUPLICATE KEY UPDATE
 `
 
 func (c *Client) UpsertCodeScanSetting(ctx context.Context, data *code.CodeScanSettingForUpsert) (*model.CodeCodeScanSetting, error) {
+	// Scheduled invocations call this only to record a preparation failure.
+	if scheduled, _ := ctx.Value(scheduledCodeScanKey{}).(bool); scheduled && data.Status == code.Status_ERROR {
+		if err := c.recordScheduledCodeScanFailure(ctx, "code_codescan_setting", data.ProjectId, data.GithubSettingId, data.ScanAt, data.StatusDetail); err != nil {
+			return nil, err
+		}
+		return c.GetCodeScanSetting(ctx, data.ProjectId, data.GithubSettingId)
+	}
 	if err := c.MasterDB.WithContext(ctx).Exec(upsertCodeScanSetting,
 		data.GithubSettingId,
 		data.CodeDataSourceId,
@@ -1938,4 +1959,20 @@ FROM ` + table + ` WHERE project_id = ? AND code_github_setting_id = ?`
 	var setting struct{ Limited bool }
 	err := db.Raw(query, projectID, githubSettingID).First(&setting).Error
 	return err == nil && !setting.Limited, err
+}
+
+// Recording a preparation failure must not overwrite a more recent dispatch.
+// Update only status fields so that scan_at and any edited settings are preserved.
+func (c *Client) recordScheduledCodeScanFailure(ctx context.Context, table string, projectID, githubSettingID uint32, observedScanAt int64, detail string) error {
+	var scanAt any
+	if observed := time.Unix(observedScanAt, 0); !observed.IsZero() {
+		scanAt = observed
+	}
+	return c.MasterDB.WithContext(ctx).Exec(`
+UPDATE `+table+`
+SET status = ?, status_detail = ?, updated_at = NOW()
+WHERE project_id = ? AND code_github_setting_id = ?
+  AND scan_at <=> ?
+  AND NOT COALESCE(status = 'IN_PROGRESS' AND scan_at > CURRENT_TIMESTAMP - INTERVAL 24 HOUR, FALSE)
+`, code.Status_ERROR.String(), convertZeroValueToNull(detail), projectID, githubSettingID, scanAt).Error
 }

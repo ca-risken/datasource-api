@@ -95,7 +95,7 @@ func TestScheduledCodeScanWithoutAdmissionTable(t *testing.T) {
 
 			start := make(chan struct{})
 			results := make(chan error, attempts)
-			timestamp := time.Now()
+			timestamp := time.Now().Truncate(time.Second)
 			for i := 0; i < attempts; i++ {
 				go func() {
 					<-start
@@ -118,6 +118,16 @@ func TestScheduledCodeScanWithoutAdmissionTable(t *testing.T) {
 			require.NoError(t, client.MasterDB.Table(tt.repositoryTable).Where("code_github_setting_id = ?", 2).Count(&count).Error)
 			require.EqualValues(t, 1, count)
 
+			// The losing invocation had observed a NULL scan_at before dispatch.
+			require.NoError(t, client.recordScheduledCodeScanFailure(ctx, tt.settingTable, 1, 2, time.Time{}.Unix(), "listing failed"))
+			var setting struct {
+				Status string
+				ScanAt time.Time
+			}
+			require.NoError(t, client.MasterDB.Table(tt.settingTable).Where("project_id = ? AND code_github_setting_id = ?", 1, 2).Take(&setting).Error)
+			require.Equal(t, "IN_PROGRESS", setting.Status)
+			require.Equal(t, timestamp.Unix(), setting.ScanAt.Unix())
+
 			allowed, err := client.TryStartCodeScan(ctx, 1, 2, tt.kind)
 			require.NoError(t, err)
 			require.False(t, allowed)
@@ -131,6 +141,11 @@ func TestScheduledCodeScanWithoutAdmissionTable(t *testing.T) {
 			allowed, err = client.TryStartCodeScan(ctx, 1, 2, tt.kind)
 			require.NoError(t, err)
 			require.False(t, allowed)
+
+			require.NoError(t, client.MasterDB.Exec("UPDATE "+tt.settingTable+" SET status='OK', scan_at=NULL WHERE project_id=1 AND code_github_setting_id=2").Error)
+			require.NoError(t, client.recordScheduledCodeScanFailure(ctx, tt.settingTable, 1, 2, time.Time{}.Unix(), "listing failed"))
+			require.NoError(t, client.MasterDB.Table(tt.settingTable).Where("project_id = ? AND code_github_setting_id = ?", 1, 2).Pluck("status", &setting.Status).Error)
+			require.Equal(t, "ERROR", setting.Status)
 		})
 	}
 }
