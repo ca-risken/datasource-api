@@ -642,6 +642,13 @@ ON DUPLICATE KEY UPDATE
 `
 
 func (c *Client) UpsertGitleaksSetting(ctx context.Context, data *code.GitleaksSettingForUpsert) (*model.CodeGitleaksSetting, error) {
+	// Scan preparation records a listing failure without changing scan_at.
+	if ctx.Value(codeScanPreparationKey{}) == true && data.Status == code.Status_ERROR {
+		if err := c.recordCodeScanPreparationFailure(ctx, "code_gitleaks_setting", data.ProjectId, data.GithubSettingId, data.ScanAt, data.StatusDetail); err != nil {
+			return nil, err
+		}
+		return c.GetGitleaksSetting(ctx, data.ProjectId, data.GithubSettingId)
+	}
 	if err := c.MasterDB.WithContext(ctx).Exec(upsertGitleaksWithToken,
 		data.GithubSettingId,
 		data.CodeDataSourceId,
@@ -860,6 +867,10 @@ func (c *Client) InitializeGitleaksRepositories(ctx context.Context, projectID, 
 	}
 
 	return c.MasterDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := checkCodeScanAdmission(ctx, tx, "code_gitleaks_setting", projectID, githubSettingID); err != nil {
+			return err
+		}
+
 		var exists bool
 		if err := tx.Raw(selectExistsGitHubSetting, projectID, githubSettingID).Scan(&exists).Error; err != nil {
 			return fmt.Errorf("failed to verify github setting: %w", err)
@@ -1082,6 +1093,13 @@ ON DUPLICATE KEY UPDATE
 `
 
 func (c *Client) UpsertDependencySetting(ctx context.Context, data *code.DependencySettingForUpsert) (*model.CodeDependencySetting, error) {
+	// Scan preparation records a listing failure without changing scan_at.
+	if ctx.Value(codeScanPreparationKey{}) == true && data.Status == code.Status_ERROR {
+		if err := c.recordCodeScanPreparationFailure(ctx, "code_dependency_setting", data.ProjectId, data.GithubSettingId, data.ScanAt, data.StatusDetail); err != nil {
+			return nil, err
+		}
+		return c.GetDependencySetting(ctx, data.ProjectId, data.GithubSettingId)
+	}
 	if err := c.MasterDB.WithContext(ctx).Exec(upsertDependencySetting,
 		data.GithubSettingId,
 		data.CodeDataSourceId,
@@ -1220,6 +1238,10 @@ func (c *Client) InitializeDependencyRepositories(ctx context.Context, projectID
 	}
 
 	return c.MasterDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := checkCodeScanAdmission(ctx, tx, "code_dependency_setting", projectID, githubSettingID); err != nil {
+			return err
+		}
+
 		var exists bool
 		if err := tx.Raw(selectExistsGitHubSetting, projectID, githubSettingID).Scan(&exists).Error; err != nil {
 			return fmt.Errorf("failed to verify github setting: %w", err)
@@ -1448,6 +1470,13 @@ ON DUPLICATE KEY UPDATE
 `
 
 func (c *Client) UpsertCodeScanSetting(ctx context.Context, data *code.CodeScanSettingForUpsert) (*model.CodeCodeScanSetting, error) {
+	// Scan preparation records a listing failure without changing scan_at.
+	if ctx.Value(codeScanPreparationKey{}) == true && data.Status == code.Status_ERROR {
+		if err := c.recordCodeScanPreparationFailure(ctx, "code_codescan_setting", data.ProjectId, data.GithubSettingId, data.ScanAt, data.StatusDetail); err != nil {
+			return nil, err
+		}
+		return c.GetCodeScanSetting(ctx, data.ProjectId, data.GithubSettingId)
+	}
 	if err := c.MasterDB.WithContext(ctx).Exec(upsertCodeScanSetting,
 		data.GithubSettingId,
 		data.CodeDataSourceId,
@@ -1651,6 +1680,10 @@ func (c *Client) InitializeCodeScanRepositories(ctx context.Context, projectID, 
 	}
 
 	return c.MasterDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := checkCodeScanAdmission(ctx, tx, "code_codescan_setting", projectID, githubSettingID); err != nil {
+			return err
+		}
+
 		var exists bool
 		if err := tx.Raw(selectExistsGitHubSetting, projectID, githubSettingID).Scan(&exists).Error; err != nil {
 			return fmt.Errorf("failed to verify github setting: %w", err)
@@ -1852,44 +1885,85 @@ type scheduledCodeScanKey struct{}
 func WithScheduledCodeScan(ctx context.Context) context.Context {
 	return context.WithValue(ctx, scheduledCodeScanKey{}, true)
 }
+
+type codeScanPreparationKey struct{}
+
+func WithCodeScanPreparation(ctx context.Context) context.Context {
+	return context.WithValue(ctx, codeScanPreparationKey{}, true)
+}
+
 func (c *Client) TryStartCodeScan(ctx context.Context, projectID, githubSettingID uint32, scanType string) (bool, error) {
 	tables := map[string]string{"gitleaks": "code_gitleaks_setting", "dependency": "code_dependency_setting", "codescan": "code_codescan_setting"}
 	table, ok := tables[scanType]
 	if !ok {
 		return false, errors.New("invalid scan type")
 	}
-	keys := []uint32{0, githubSettingID}
-	if scheduled, _ := ctx.Value(scheduledCodeScanKey{}).(bool); scheduled {
-		keys = keys[1:]
-	}
-	started := false
-	err := c.MasterDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		for _, key := range keys {
-			if err := tx.Exec("INSERT INTO code_scan_admission (project_id, github_setting_id, scan_type, started_at) VALUES (?, ?, ?, '1970-01-01 00:00:01') ON DUPLICATE KEY UPDATE project_id = VALUES(project_id)", projectID, key, scanType).Error; err != nil {
-				return err
-			}
-			var admission struct{ Limited bool }
-			if err := tx.Raw("SELECT started_at > CURRENT_TIMESTAMP - INTERVAL 1 HOUR AS limited FROM code_scan_admission WHERE project_id = ? AND github_setting_id = ? AND scan_type = ? FOR UPDATE", projectID, key, scanType).Scan(&admission).Error; err != nil {
-				return err
-			}
-			if admission.Limited {
-				return nil
-			}
-		}
-		var setting struct{ Running bool }
-		if err := tx.Raw("SELECT COALESCE(status = 'IN_PROGRESS' AND scan_at > CURRENT_TIMESTAMP - INTERVAL 24 HOUR, FALSE) AS running FROM "+table+" WHERE project_id = ? AND code_github_setting_id = ? FOR UPDATE", projectID, githubSettingID).First(&setting).Error; err != nil {
-			return err
-		}
-		if setting.Running {
-			return nil
-		}
-		for _, key := range keys {
-			if err := tx.Exec("UPDATE code_scan_admission SET started_at = CURRENT_TIMESTAMP WHERE project_id = ? AND github_setting_id = ? AND scan_type = ?", projectID, key, scanType).Error; err != nil {
-				return err
-			}
-		}
-		started = true
+	return codeScanAvailable(ctx, c.MasterDB.WithContext(ctx), table, projectID, githubSettingID, false)
+}
+
+var ErrCodeScanAlreadyStarted = errors.New("code scan is running or the scan cooldown has not elapsed")
+
+func checkCodeScanAdmission(ctx context.Context, tx *gorm.DB, table string, projectID, githubSettingID uint32) error {
+	if ctx.Value(codeScanPreparationKey{}) != true {
 		return nil
-	})
-	return started, err
+	}
+	available, err := codeScanAvailable(ctx, tx, table, projectID, githubSettingID, true)
+	if err != nil {
+		return err
+	}
+	if !available {
+		return ErrCodeScanAlreadyStarted
+	}
+	return nil
+}
+
+// Lock the existing project row for manual requests so that concurrent manual
+// requests for different settings share one cooldown without locking a table scan.
+func codeScanAvailable(ctx context.Context, db *gorm.DB, table string, projectID, githubSettingID uint32, lock bool) (bool, error) {
+	scheduled := ctx.Value(scheduledCodeScanKey{}) == true
+	if lock && !scheduled {
+		var project struct{ ProjectID uint32 }
+		if err := db.Raw("SELECT project_id FROM project WHERE project_id = ? FOR UPDATE", projectID).First(&project).Error; err != nil {
+			return false, err
+		}
+	}
+
+	now := time.Now()
+	cooldown := now.Add(-time.Hour)
+	query := `
+SELECT COALESCE(
+	scan_at > ?
+	OR (status = 'IN_PROGRESS' AND scan_at > ?),
+	FALSE
+) AS limited
+FROM ` + table + ` WHERE project_id = ? AND code_github_setting_id = ?`
+	if lock {
+		query += " FOR UPDATE"
+	}
+	var setting struct{ Limited bool }
+	if err := db.Raw(query, cooldown, now.Add(-24*time.Hour), projectID, githubSettingID).First(&setting).Error; err != nil {
+		return false, err
+	}
+	if setting.Limited || scheduled {
+		return !setting.Limited, nil
+	}
+	var recent bool
+	err := db.Raw("SELECT EXISTS(SELECT 1 FROM "+table+" WHERE project_id = ? AND scan_at > ?)", projectID, cooldown).Scan(&recent).Error
+	return err == nil && !recent, err
+}
+
+// Recording a preparation failure must not overwrite a more recent dispatch.
+// Update only status fields so that scan_at and any edited settings are preserved.
+func (c *Client) recordCodeScanPreparationFailure(ctx context.Context, table string, projectID, githubSettingID uint32, observedScanAt int64, detail string) error {
+	var scanAt any
+	if observed := time.Unix(observedScanAt, 0); !observed.IsZero() {
+		scanAt = observed
+	}
+	return c.MasterDB.WithContext(ctx).Exec(`
+UPDATE `+table+`
+SET status = ?, status_detail = ?, updated_at = NOW()
+WHERE project_id = ? AND code_github_setting_id = ?
+  AND scan_at <=> ?
+  AND NOT COALESCE(status = 'IN_PROGRESS' AND scan_at > ?, FALSE)
+`, code.Status_ERROR.String(), convertZeroValueToNull(detail), projectID, githubSettingID, scanAt, time.Now().Add(-24*time.Hour)).Error
 }
